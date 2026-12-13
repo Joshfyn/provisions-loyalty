@@ -5,7 +5,8 @@ Loyalty and inventory system for a frozen foods and provisions store in Lagos. C
 ## Working rules
 
 - Build one backlog ticket at a time and check every acceptance criterion before calling it done.
-- Commit messages are short and simple, for example `PL-2: fix sync retries and summary totals`. No co-author lines.
+- Commit messages are `<type>(<scope>): <short lowercase summary>`, for example `feat(purchasing): add suppliers and receiving`. Types: `feat`, `fix`, `refactor`, `test`, `docs`, `chore`. No co-author lines.
+- Work that should be done but is not part of the current change goes in `TODO.md` with the file path and a one-line reason. Don't fix it in passing.
 - Ask before adding a new top-level service.
 - The README only explains how to run the code. API details live in `docs/API.md`.
 - Write docs and messages in basic English.
@@ -24,10 +25,25 @@ Follow the layout of `github.com/joshfyn/health-tech`:
 - Gin, pgx, `gofrs/uuid`. JSON fields are snake_case.
 - No unnecessary comments. Only comment what the code can't say for itself.
 
+## Rules for new code
+
+Code written from PL-20 on also follows the school-invoice rules below. Older code is left as it is and tracked in `TODO.md`.
+
+- Errors to clients are `dto.ErrorResponse{Error, Message}`: `error` is a snake_case code (`validation_error`, `not_found`, `over_receipt`), `message` is plain text. Handlers use `respondWithError(c, status, code, message)`.
+- Sentinel errors are package-level `var ErrX = errors.New("...")` with a one-line comment, next to the code that returns them.
+- Functions and types get a one-line doc comment starting with their name. Code steps get a very short comment only where the step isn't obvious.
+- Imports in three groups: standard library, third party, then `provisions-loyalty/...`.
+- SQL is a backtick string starting on a new line, with UPPERCASE clauses aligned. Always use placeholders.
+- Log messages are `<FunctionName> <what happened>`. Field keys are camelCase with initialisms kept (`purchaseOrderID`). Log IDs, never personal data.
+- External clients (WhatsApp, SMS, payment) sit behind an `I<Name>` interface in `interface.go` with a mockery directive (`//go:generate mockery --quiet --name=IX --output=mocks --filename=x.go`). The implementation is an unexported struct built by `New...` with functional options. Consumers depend on the interface. `mocks/` is generated and git-ignored.
+- New migrations are a pair: `<unix-ts>_<snake_name>.up.sql` and `.down.sql`.
+
 ## Tests
 
 - Only critical test cases. No bulky tests and no repeats of the same check.
-- One test function per endpoint (`TestSyncTransactions`), in a file that mirrors the service file. Each scenario is a named `t.Run` subtest, table-driven when only the inputs change.
+- New tests use testify. API tests are methods on the `TestSuiteData` suite (run by the single `TestRun`), one method per endpoint, in a file that mirrors the service file.
+- Tests are table-driven with `name`, `args`, `expected` and optional `beforeTest` / `expectedFn` hooks, each run with `ts.Run`.
+- Only external clients are mocked, with mockery mocks created by `mockX.NewIName(t)` so expectations are checked automatically.
 - Subtests never depend on each other or on their order. Each uses its own random phone and keys.
 - The database is never mocked. Service tests run against PostgreSQL when `TEST_DATABASE_URL` is set.
 - Done means `gofmt`, `go vet` and `go test ./...` all pass with `TEST_DATABASE_URL` set.
