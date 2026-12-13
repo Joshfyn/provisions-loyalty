@@ -1,0 +1,149 @@
+[
+  {
+    "name": "one pack of seasoning cubes",
+    "unit_type": "unit",
+    "quantity_or_grams": 1,
+    "unit_price_kobo": 190000,
+    "line_total_kobo": 190000
+  },
+  {
+    "name": "three packs",
+    "unit_type": "unit",
+    "quantity_or_grams": 3,
+    "unit_price_kobo": 190000,
+    "line_total_kobo": 570000
+  },
+  {
+    "name": "two 5L oil",
+    "unit_type": "unit",
+    "quantity_or_grams": 2,
+    "unit_price_kobo": 1350000,
+    "line_total_kobo": 2700000
+  },
+  {
+    "name": "a dozen semovita",
+    "unit_type": "unit",
+    "quantity_or_grams": 12,
+    "unit_price_kobo": 180000,
+    "line_total_kobo": 2160000
+  },
+  {
+    "name": "free item",
+    "unit_type": "unit",
+    "quantity_or_grams": 1,
+    "unit_price_kobo": 0,
+    "line_total_kobo": 0
+  },
+  {
+    "name": "exactly 1 kg",
+    "unit_type": "weight_grams",
+    "quantity_or_grams": 1000,
+    "unit_price_kobo": 450000,
+    "line_total_kobo": 450000
+  },
+  {
+    "name": "1.5 kg at a round price",
+    "unit_type": "weight_grams",
+    "quantity_or_grams": 1500,
+    "unit_price_kobo": 450000,
+    "line_total_kobo": 675000
+  },
+  {
+    "name": "2 kg",
+    "unit_type": "weight_grams",
+    "quantity_or_grams": 2000,
+    "unit_price_kobo": 520000,
+    "line_total_kobo": 1040000
+  },
+  {
+    "name": "750 g",
+    "unit_type": "weight_grams",
+    "quantity_or_grams": 750,
+    "unit_price_kobo": 450000,
+    "line_total_kobo": 337500
+  },
+  {
+    "name": "1.5 kg at a price that is not a multiple of N10",
+    "unit_type": "weight_grams",
+    "quantity_or_grams": 1500,
+    "unit_price_kobo": 648500,
+    "line_total_kobo": 972750
+  },
+  {
+    "name": "333 g lands exactly on half a kobo and rounds up",
+    "unit_type": "weight_grams",
+    "quantity_or_grams": 333,
+    "unit_price_kobo": 499500,
+    "line_total_kobo": 166334
+  },
+  {
+    "name": "1 g",
+    "unit_type": "weight_grams",
+    "quantity_or_grams": 1,
+    "unit_price_kobo": 450000,
+    "line_total_kobo": 450
+  },
+  {
+    "name": "1 g rounds down to 0",
+    "unit_type": "weight_grams",
+    "quantity_or_grams": 1,
+    "unit_price_kobo": 499,
+    "line_total_kobo": 0
+  },
+  {
+    "name": "1 g rounds half up to 1",
+    "unit_type": "weight_grams",
+    "quantity_or_grams": 1,
+    "unit_price_kobo": 500,
+    "line_total_kobo": 1
+  },
+  {
+    "name": "odd weight",
+    "unit_type": "weight_grams",
+    "quantity_or_grams": 1234,
+    "unit_price_kobo": 785000,
+    "line_total_kobo": 968690
+  },
+  {
+    "name": "just under 1 kg",
+    "unit_type": "weight_grams",
+    "quantity_or_grams": 999,
+    "unit_price_kobo": 648500,
+    "line_total_kobo": 647852
+  },
+  {
+    "name": "12.5 kg carton of croaker",
+    "unit_type": "weight_grams",
+    "quantity_or_grams": 12500,
+    "unit_price_kobo": 499500,
+    "line_total_kobo": 6243750
+  },
+  {
+    "name": "10 kg carton",
+    "unit_type": "weight_grams",
+    "quantity_or_grams": 10000,
+    "unit_price_kobo": 785000,
+    "line_total_kobo": 7850000
+  },
+  {
+    "name": "250 g of shawa",
+    "unit_type": "weight_grams",
+    "quantity_or_grams": 250,
+    "unit_price_kobo": 398000,
+    "line_total_kobo": 99500
+  },
+  {
+    "name": "odd weight and price",
+    "unit_type": "weight_grams",
+    "quantity_or_grams": 3333,
+    "unit_price_kobo": 535000,
+    "line_total_kobo": 1783155
+  },
+  {
+    "name": "largest allowed weight and price",
+    "unit_type": "weight_grams",
+    "quantity_or_grams": 1000000,
+    "unit_price_kobo": 1000000000,
+    "line_total_kobo": 1000000000000
+  }
+]

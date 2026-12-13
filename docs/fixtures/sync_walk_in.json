@@ -1,0 +1,31 @@
+{
+  "description": "A walk-in with no phone number. The sale is saved and earns no points.",
+  "request": {
+    "transactions": [
+      {
+        "idempotency_key": "00000000-0000-4000-8000-000000000003",
+        "payment_method": "cash",
+        "total_amount_kobo": 675000,
+        "occurred_at": "2026-12-01T09:14:03+01:00",
+        "device_id": "till-01",
+        "items": [
+          {
+            "sku": "FRZ-CHK-SOFT",
+            "quantity_or_grams": 1500,
+            "unit_price_kobo": 450000
+          }
+        ]
+      }
+    ]
+  },
+  "expected_results": [
+    {
+      "idempotency_key": "00000000-0000-4000-8000-000000000003",
+      "status": "created",
+      "points_awarded": 0,
+      "transaction": {
+        "customer_id": null
+      }
+    }
+  ]
+}

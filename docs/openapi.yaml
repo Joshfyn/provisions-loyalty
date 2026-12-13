@@ -1,0 +1,306 @@
+openapi: 3.0.3
+info:
+  title: Provisions Loyalty API
+  version: 0.1.0
+  description: |
+    API for the store's tills. Money is integer kobo and weight is integer grams.
+    Error bodies are `{"error": "message"}` unless a schema says otherwise.
+servers:
+  - url: http://localhost:8080
+
+paths:
+  /health:
+    get:
+      summary: Check the service and its database
+      responses:
+        "200":
+          description: Service and database are up
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Health" }
+        "503":
+          description: Database unreachable
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Health" }
+
+  /api/v1/customers/lookup-or-create:
+    post:
+      summary: Find a customer by phone, or create one
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LookupOrCreateCustomerRequest" }
+      responses:
+        "200":
+          description: Existing customer
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LookupOrCreateCustomerResponse" }
+        "201":
+          description: New customer created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LookupOrCreateCustomerResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "500": { $ref: "#/components/responses/ServerError" }
+
+  /api/v1/customers/{phone}/summary:
+    get:
+      summary: Customer profile, spend, points and favourite items
+      parameters:
+        - name: phone
+          in: path
+          required: true
+          description: Any accepted phone format. URL-encode a leading `+` as `%2B`.
+          schema: { type: string, example: "08012345601" }
+      responses:
+        "200":
+          description: Customer summary
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CustomerSummary" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404":
+          description: Customer not found
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "500": { $ref: "#/components/responses/ServerError" }
+
+  /api/v1/transactions/sync:
+    post:
+      summary: Upload a batch of offline sales
+      description: |
+        Each sale is handled on its own, so one bad sale never blocks the rest.
+        The body may be at most 5 MB, and the batch at most SYNC_MAX_BATCH_SIZE sales (default 500).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SyncRequest" }
+      responses:
+        "200":
+          description: One result per sale, in the order sent
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SyncResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "413":
+          description: Too many sales in one batch
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
+components:
+  responses:
+    BadRequest:
+      description: Invalid request body or phone number
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    ServerError:
+      description: Unexpected server error
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error: { type: string }
+
+    Health:
+      type: object
+      required: [status, db]
+      properties:
+        status: { type: string, enum: [ok, degraded] }
+        db: { type: string, enum: [up, down] }
+        db_latency_ms: { type: integer }
+
+    Phone:
+      type: string
+      maxLength: 32
+      description: |
+        Nigerian mobile number in any of these forms: `0801 234 5601`, `08012345601`,
+        `+2348012345601` or `2348012345601`. Spaces, dashes, brackets and dots are ignored.
+        It is stored as `+2348012345601`. Any other number is invalid.
+      example: "08012345601"
+
+    Customer:
+      type: object
+      required: [id, phone_number, full_name, segment, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        phone_number: { type: string, example: "+2348012345601" }
+        full_name: { type: string, nullable: true }
+        segment: { type: string, enum: [household, commercial, unclassified] }
+        created_at: { type: string, format: date-time }
+
+    LookupOrCreateCustomerRequest:
+      type: object
+      required: [phone_number]
+      properties:
+        phone_number: { $ref: "#/components/schemas/Phone" }
+        full_name:
+          type: string
+          nullable: true
+          minLength: 1
+          maxLength: 120
+          description: Fills a blank name. Never overwrites an existing one.
+
+    LookupOrCreateCustomerResponse:
+      type: object
+      required: [customer, created]
+      properties:
+        customer: { $ref: "#/components/schemas/Customer" }
+        created: { type: boolean }
+
+    TopItem:
+      type: object
+      required: [sku, name, unit_type, total_quantity_or_grams, total_spend_kobo, times_purchased]
+      properties:
+        sku: { type: string }
+        name: { type: string }
+        unit_type: { type: string, enum: [unit, weight_grams] }
+        total_quantity_or_grams: { type: integer, format: int64 }
+        total_spend_kobo: { type: integer, format: int64 }
+        times_purchased: { type: integer }
+
+    CustomerSummary:
+      type: object
+      required: [customer, total_spend_kobo, points_balance, transaction_count, line_items_count, last_purchase_at, top_items]
+      properties:
+        customer: { $ref: "#/components/schemas/Customer" }
+        total_spend_kobo: { type: integer, format: int64 }
+        points_balance: { type: integer, format: int64 }
+        transaction_count: { type: integer }
+        line_items_count: { type: integer }
+        last_purchase_at: { type: string, format: date-time, nullable: true }
+        top_items:
+          type: array
+          maxItems: 5
+          items: { $ref: "#/components/schemas/TopItem" }
+
+    SyncItem:
+      type: object
+      required: [sku, quantity_or_grams, unit_price_kobo]
+      properties:
+        sku: { type: string, maxLength: 64 }
+        quantity_or_grams:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 1000000
+          description: Item count for unit products, grams for weighed products.
+        unit_price_kobo:
+          type: integer
+          format: int64
+          minimum: 0
+          maximum: 1000000000
+          description: Price shown at the till. Per item, or per kilogram for weighed products.
+
+    SyncTransaction:
+      type: object
+      required: [idempotency_key, payment_method, total_amount_kobo, occurred_at, items]
+      properties:
+        idempotency_key:
+          type: string
+          format: uuid
+          description: Made on the till when the sale is finished. Retries reuse it.
+        customer_phone:
+          allOf: [{ $ref: "#/components/schemas/Phone" }]
+          nullable: true
+          description: Leave out for walk-ins.
+        customer_name: { type: string, nullable: true, minLength: 1, maxLength: 120 }
+        payment_method: { type: string, enum: [pos_card, bank_transfer, cash] }
+        total_amount_kobo:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Must equal the sum of the line totals the server works out.
+        occurred_at:
+          type: string
+          format: date-time
+          description: When the sale happened, with a timezone offset.
+        device_id: { type: string, nullable: true, maxLength: 64 }
+        items:
+          type: array
+          minItems: 1
+          maxItems: 200
+          items: { $ref: "#/components/schemas/SyncItem" }
+
+    SyncRequest:
+      type: object
+      required: [transactions]
+      properties:
+        transactions:
+          type: array
+          minItems: 1
+          items: { $ref: "#/components/schemas/SyncTransaction" }
+
+    Transaction:
+      type: object
+      required: [id, idempotency_key, customer_id, total_amount_kobo, payment_method, device_id, occurred_at, synced_at]
+      properties:
+        id: { type: string, format: uuid }
+        idempotency_key: { type: string, format: uuid }
+        customer_id: { type: string, format: uuid, nullable: true }
+        total_amount_kobo: { type: integer, format: int64 }
+        payment_method: { type: string, enum: [pos_card, bank_transfer, cash] }
+        device_id: { type: string, nullable: true }
+        occurred_at: { type: string, format: date-time }
+        synced_at: { type: string, format: date-time }
+
+    SyncError:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          enum: [VALIDATION_ERROR, INVALID_PHONE, UNKNOWN_SKU, OCCURRED_AT_IN_FUTURE, TOTAL_MISMATCH, PRICING_ERROR, INTERNAL_ERROR]
+          description: |
+            VALIDATION_ERROR, INVALID_PHONE, TOTAL_MISMATCH and PRICING_ERROR stay rejected until the sale is fixed.
+            UNKNOWN_SKU succeeds later once the product exists. OCCURRED_AT_IN_FUTURE succeeds once the server clock passes the sale time.
+            INTERNAL_ERROR comes with status failed: send the same sale again later.
+        message: { type: string }
+        details: {}
+
+    SyncResult:
+      type: object
+      required: [idempotency_key, status]
+      properties:
+        idempotency_key:
+          type: string
+          nullable: true
+          description: Null only when the sale had no readable key.
+        status:
+          type: string
+          enum: [created, duplicate, rejected, failed]
+          description: |
+            created and duplicate: remove the sale from the outbox.
+            rejected: keep it for a supervisor.
+            failed: send it again later with the same key.
+        transaction: { $ref: "#/components/schemas/Transaction" }
+        points_awarded: { type: integer, format: int64 }
+        error: { $ref: "#/components/schemas/SyncError" }
+
+    SyncResponse:
+      type: object
+      required: [results, summary]
+      properties:
+        results:
+          type: array
+          items: { $ref: "#/components/schemas/SyncResult" }
+        summary:
+          type: object
+          required: [received, created, duplicate, rejected, failed]
+          properties:
+            received: { type: integer }
+            created: { type: integer }
+            duplicate: { type: integer }
+            rejected: { type: integer }
+            failed: { type: integer }

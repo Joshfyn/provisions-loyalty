@@ -2,10 +2,14 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
+	"os"
+	"path/filepath"
 	"sync"
 	"testing"
-	"time"
+
+	"github.com/gofrs/uuid"
 )
 
 func TestSyncTransactions(t *testing.T) {
@@ -84,27 +88,55 @@ func TestSyncTransactions(t *testing.T) {
 		}
 	})
 
-	t.Run("bad sales are rejected without blocking the batch", func(t *testing.T) {
-		future := newSale("", 1_055_000, standardLines()...)
-		future["occurred_at"] = time.Now().Add(time.Hour).Format(time.RFC3339)
-		_, body := syncSales(t,
-			newSale("", 1_055_000, standardLines()...),
-			newSale("", 1_000_000, standardLines()...),
-			newSale("", 100, line{SKU: "DOES-NOT-EXIST", QuantityOrGrams: 1, UnitPriceKobo: 100}),
-			map[string]any{"idempotency_key": "not-a-uuid"},
-			future,
-		)
-		want := []string{"", "TOTAL_MISMATCH", "UNKNOWN_SKU", "VALIDATION_ERROR", "OCCURRED_AT_IN_FUTURE"}
-		for i, code := range want {
-			r := result(t, body, i)
-			if code == "" && r["status"] != "created" {
-				t.Errorf("result %d = %v, want created", i, r)
+	fixtures, _ := filepath.Glob("../../../docs/fixtures/sync_*.json")
+	if len(fixtures) == 0 {
+		t.Fatal("no sync fixtures found in docs/fixtures")
+	}
+	for _, path := range fixtures {
+		t.Run("fixture "+filepath.Base(path), func(t *testing.T) {
+			var fx struct {
+				Request struct {
+					Transactions []map[string]any `json:"transactions"`
+				} `json:"request"`
+				Expected []map[string]any `json:"expected_results"`
 			}
-			if code != "" && (r["status"] != "rejected" || r["error"].(map[string]any)["code"] != code) {
-				t.Errorf("result %d = %v, want rejected %s", i, r, code)
+			content, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
 			}
-		}
-	})
+			if err := json.Unmarshal(content, &fx); err != nil {
+				t.Fatal(err)
+			}
+
+			fresh := map[string]string{}
+			rekey := func(m map[string]any) {
+				key, ok := m["idempotency_key"].(string)
+				if _, err := uuid.FromString(key); !ok || err != nil {
+					return
+				}
+				if fresh[key] == "" {
+					fresh[key] = uuid.Must(uuid.NewV4()).String()
+				}
+				m["idempotency_key"] = fresh[key]
+			}
+			for _, sale := range fx.Request.Transactions {
+				rekey(sale)
+			}
+			for _, want := range fx.Expected {
+				rekey(want)
+			}
+
+			status, body := syncSales(t, fx.Request.Transactions...)
+			if status != http.StatusOK {
+				t.Fatalf("status = %d, want 200", status)
+			}
+			for i, want := range fx.Expected {
+				if err := containsJSON(want, result(t, body, i)); err != nil {
+					t.Errorf("result %d: %v", i, err)
+				}
+			}
+		})
+	}
 
 	t.Run("unexpected failure stays on its own sale", func(t *testing.T) {
 		ctx := context.Background()

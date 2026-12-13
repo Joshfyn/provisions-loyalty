@@ -42,7 +42,9 @@ func TestMain(m *testing.M) {
 	testPool = db.MustConnect(databaseURL)
 	_, err := testPool.Exec(context.Background(), `
 		INSERT INTO products (sku, name, category, unit_type, unit_price_kobo, is_active)
-		VALUES ($1, $1, 'test', 'unit', $2, TRUE), ($3, $3, 'test', 'weight_grams', $4, TRUE)
+		VALUES ($1, $1, 'test', 'unit', $2, TRUE), ($3, $3, 'test', 'weight_grams', $4, TRUE),
+			('SEA-MAGGI-STAR', 'Maggi Star Seasoning Cubes (100 pcs)', 'seasoning', 'unit', 190000, TRUE),
+			('FRZ-CHK-SOFT', 'Soft Chicken (Whole)', 'poultry', 'weight_grams', 450000, TRUE)
 		ON CONFLICT (sku) DO UPDATE
 		SET unit_type = EXCLUDED.unit_type, unit_price_kobo = EXCLUDED.unit_price_kobo, is_active = TRUE`,
 		testUnitSKU, testUnitPrice, testWeightSKU, testWeightPrice)
@@ -139,6 +141,43 @@ func syncSales(t *testing.T, sales ...map[string]any) (int, map[string]any) {
 func result(t *testing.T, body map[string]any, i int) map[string]any {
 	t.Helper()
 	return body["results"].([]any)[i].(map[string]any)
+}
+
+// containsJSON checks that every field in want is in got with the same JSON type and value.
+func containsJSON(want, got any) error {
+	switch w := want.(type) {
+	case map[string]any:
+		g, ok := got.(map[string]any)
+		if !ok {
+			return fmt.Errorf("want object, got %T %v", got, got)
+		}
+		for k, v := range w {
+			gv, present := g[k]
+			if !present {
+				return fmt.Errorf("missing field %q", k)
+			}
+			if err := containsJSON(v, gv); err != nil {
+				return fmt.Errorf("%s: %w", k, err)
+			}
+		}
+		return nil
+	case []any:
+		g, ok := got.([]any)
+		if !ok || len(g) != len(w) {
+			return fmt.Errorf("want %v, got %v", w, got)
+		}
+		for i := range w {
+			if err := containsJSON(w[i], g[i]); err != nil {
+				return fmt.Errorf("[%d]: %w", i, err)
+			}
+		}
+		return nil
+	default:
+		if fmt.Sprintf("%T", want) != fmt.Sprintf("%T", got) || want != got {
+			return fmt.Errorf("want %T %v, got %T %v", want, want, got, got)
+		}
+		return nil
+	}
 }
 
 func countRows(t *testing.T, query string, args ...any) int {

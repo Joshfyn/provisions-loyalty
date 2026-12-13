@@ -1,0 +1,49 @@
+{
+  "description": "The till sends the same sale twice. The second copy is a duplicate and adds nothing.",
+  "request": {
+    "transactions": [
+      {
+        "idempotency_key": "00000000-0000-4000-8000-000000000002",
+        "payment_method": "pos_card",
+        "total_amount_kobo": 380000,
+        "occurred_at": "2026-12-01T09:14:03+01:00",
+        "device_id": "till-01",
+        "items": [
+          {
+            "sku": "SEA-MAGGI-STAR",
+            "quantity_or_grams": 2,
+            "unit_price_kobo": 190000
+          }
+        ],
+        "customer_phone": "08012345601"
+      },
+      {
+        "idempotency_key": "00000000-0000-4000-8000-000000000002",
+        "payment_method": "pos_card",
+        "total_amount_kobo": 380000,
+        "occurred_at": "2026-12-01T09:14:03+01:00",
+        "device_id": "till-01",
+        "items": [
+          {
+            "sku": "SEA-MAGGI-STAR",
+            "quantity_or_grams": 2,
+            "unit_price_kobo": 190000
+          }
+        ],
+        "customer_phone": "08012345601"
+      }
+    ]
+  },
+  "expected_results": [
+    {
+      "idempotency_key": "00000000-0000-4000-8000-000000000002",
+      "status": "created",
+      "points_awarded": 38
+    },
+    {
+      "idempotency_key": "00000000-0000-4000-8000-000000000002",
+      "status": "duplicate",
+      "points_awarded": 38
+    }
+  ]
+}

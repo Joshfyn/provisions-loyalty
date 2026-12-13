@@ -2,6 +2,8 @@
 
 JSON in and out. Errors look like `{"error": "message"}`.
 
+The full contract is in [openapi.yaml](openapi.yaml). Example sync batches and the shared pricing cases are in [fixtures/](fixtures/).
+
 ## Conventions
 
 - Money is integer kobo (`BIGINT`, `int64`). ₦1 = 100 kobo. Money fields end in `_kobo`.

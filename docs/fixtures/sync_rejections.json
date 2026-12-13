@@ -1,0 +1,131 @@
+{
+  "description": "One batch with a good sale and one sale for each rejection code. Only the bad sales are rejected.",
+  "request": {
+    "transactions": [
+      {
+        "idempotency_key": "00000000-0000-4000-8000-000000000004",
+        "payment_method": "pos_card",
+        "total_amount_kobo": 380000,
+        "occurred_at": "2026-12-01T09:14:03+01:00",
+        "device_id": "till-01",
+        "items": [
+          {
+            "sku": "SEA-MAGGI-STAR",
+            "quantity_or_grams": 2,
+            "unit_price_kobo": 190000
+          }
+        ]
+      },
+      {
+        "idempotency_key": "00000000-0000-4000-8000-000000000005",
+        "payment_method": "pos_card",
+        "total_amount_kobo": 100,
+        "occurred_at": "2026-12-01T09:14:03+01:00",
+        "device_id": "till-01",
+        "items": [
+          {
+            "sku": "SEA-MAGGI-STAR",
+            "quantity_or_grams": 2,
+            "unit_price_kobo": 190000
+          }
+        ]
+      },
+      {
+        "idempotency_key": "00000000-0000-4000-8000-000000000006",
+        "payment_method": "pos_card",
+        "total_amount_kobo": 100,
+        "occurred_at": "2026-12-01T09:14:03+01:00",
+        "device_id": "till-01",
+        "items": [
+          {
+            "sku": "NOT-IN-CATALOGUE",
+            "quantity_or_grams": 1,
+            "unit_price_kobo": 100
+          }
+        ]
+      },
+      {
+        "idempotency_key": "not-a-uuid"
+      },
+      {
+        "idempotency_key": "00000000-0000-4000-8000-000000000007",
+        "payment_method": "pos_card",
+        "total_amount_kobo": 380000,
+        "occurred_at": "2099-01-01T09:00:00+01:00",
+        "device_id": "till-01",
+        "items": [
+          {
+            "sku": "SEA-MAGGI-STAR",
+            "quantity_or_grams": 2,
+            "unit_price_kobo": 190000
+          }
+        ]
+      },
+      {
+        "idempotency_key": "00000000-0000-4000-8000-000000000008",
+        "payment_method": "pos_card",
+        "total_amount_kobo": 380000,
+        "occurred_at": "2026-12-01T09:14:03+01:00",
+        "device_id": "till-01",
+        "items": [
+          {
+            "sku": "SEA-MAGGI-STAR",
+            "quantity_or_grams": 2,
+            "unit_price_kobo": 190000
+          }
+        ],
+        "customer_phone": "123456"
+      }
+    ]
+  },
+  "expected_results": [
+    {
+      "idempotency_key": "00000000-0000-4000-8000-000000000004",
+      "status": "created"
+    },
+    {
+      "idempotency_key": "00000000-0000-4000-8000-000000000005",
+      "status": "rejected",
+      "error": {
+        "code": "TOTAL_MISMATCH",
+        "details": {
+          "client_total_kobo": 100,
+          "server_total_kobo": 380000
+        }
+      }
+    },
+    {
+      "idempotency_key": "00000000-0000-4000-8000-000000000006",
+      "status": "rejected",
+      "error": {
+        "code": "UNKNOWN_SKU",
+        "details": {
+          "skus": [
+            "NOT-IN-CATALOGUE"
+          ]
+        }
+      }
+    },
+    {
+      "idempotency_key": "not-a-uuid",
+      "status": "rejected",
+      "error": {
+        "code": "VALIDATION_ERROR"
+      }
+    },
+    {
+      "idempotency_key": "00000000-0000-4000-8000-000000000007",
+      "status": "rejected",
+      "error": {
+        "code": "OCCURRED_AT_IN_FUTURE"
+      }
+    },
+    {
+      "idempotency_key": "00000000-0000-4000-8000-000000000008",
+      "status": "rejected",
+      "error": {
+        "code": "INVALID_PHONE"
+      }
+    }
+  ]
+}

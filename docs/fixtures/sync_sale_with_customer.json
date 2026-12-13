@@ -1,0 +1,37 @@
+{
+  "description": "A loyalty customer buys 2 packs of seasoning and 1.5 kg of chicken. N10,550 earns 105 points.",
+  "request": {
+    "transactions": [
+      {
+        "idempotency_key": "00000000-0000-4000-8000-000000000001",
+        "payment_method": "pos_card",
+        "total_amount_kobo": 1055000,
+        "occurred_at": "2026-12-01T09:14:03+01:00",
+        "device_id": "till-01",
+        "items": [
+          {
+            "sku": "SEA-MAGGI-STAR",
+            "quantity_or_grams": 2,
+            "unit_price_kobo": 190000
+          },
+          {
+            "sku": "FRZ-CHK-SOFT",
+            "quantity_or_grams": 1500,
+            "unit_price_kobo": 450000
+          }
+        ],
+        "customer_phone": "08012345601"
+      }
+    ]
+  },
+  "expected_results": [
+    {
+      "idempotency_key": "00000000-0000-4000-8000-000000000001",
+      "status": "created",
+      "points_awarded": 105,
+      "transaction": {
+        "total_amount_kobo": 1055000
+      }
+    }
+  ]
+}

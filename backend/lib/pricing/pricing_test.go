@@ -1,36 +1,33 @@
 package pricing
 
 import (
+	"encoding/json"
 	"errors"
+	"os"
 	"testing"
 )
 
 func TestLineTotalKobo(t *testing.T) {
-	tests := []struct {
-		name          string
-		unitType      UnitType
-		quantity      int64
-		unitPriceKobo int64
-		want          int64
-	}{
-		{"maggi star x3", UnitTypeUnit, 3, 190_000, 570_000},
-		{"kings oil x2", UnitTypeUnit, 2, 1_350_000, 2_700_000},
-		{"1.5kg soft chicken", UnitTypeWeightGrams, 1500, 450_000, 675_000},
-		{"2kg hard chicken lap", UnitTypeWeightGrams, 2000, 520_000, 1_040_000},
-		{"1kg turkey wings", UnitTypeWeightGrams, 1000, 785_000, 785_000},
-		{"750g soft chicken", UnitTypeWeightGrams, 750, 450_000, 337_500},
-		{"1.5kg titus at odd price", UnitTypeWeightGrams, 1500, 648_500, 972_750},
-		{"333g rounds half up", UnitTypeWeightGrams, 333, 499_500, 166_334},
+	content, err := os.ReadFile("../../../docs/fixtures/pricing.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases []struct {
+		Name            string   `json:"name"`
+		UnitType        UnitType `json:"unit_type"`
+		QuantityOrGrams int64    `json:"quantity_or_grams"`
+		UnitPriceKobo   int64    `json:"unit_price_kobo"`
+		LineTotalKobo   int64    `json:"line_total_kobo"`
+	}
+	if err := json.Unmarshal(content, &cases); err != nil {
+		t.Fatal(err)
 	}
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got, err := LineTotalKobo(tt.unitType, tt.quantity, tt.unitPriceKobo)
-			if err != nil {
-				t.Fatalf("LineTotalKobo returned error: %v", err)
-			}
-			if got != tt.want {
-				t.Errorf("LineTotalKobo(%s, %d, %d) = %d, want %d", tt.unitType, tt.quantity, tt.unitPriceKobo, got, tt.want)
+	for _, tc := range cases {
+		t.Run(tc.Name, func(t *testing.T) {
+			got, err := LineTotalKobo(tc.UnitType, tc.QuantityOrGrams, tc.UnitPriceKobo)
+			if err != nil || got != tc.LineTotalKobo {
+				t.Errorf("LineTotalKobo(%s, %d, %d) = %d %v, want %d", tc.UnitType, tc.QuantityOrGrams, tc.UnitPriceKobo, got, err, tc.LineTotalKobo)
 			}
 		})
 	}
