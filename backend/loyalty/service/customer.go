@@ -63,6 +63,13 @@ func (svc *LoyaltyService) GetCustomerSummary(c *gin.Context) {
 		return
 	}
 
+	recentPoints, err := model.GetRecentPoints(ctx, svc.DB, customer.ID, 10)
+	if err != nil {
+		svc.Logger.Errorf(c.Request, "Error getting recent points: %v", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal server error"})
+		return
+	}
+
 	c.JSON(http.StatusOK, dto.CustomerSummaryResponse{
 		Customer:         customer,
 		TotalSpendKobo:   totals.TotalSpendKobo,
@@ -71,5 +78,6 @@ func (svc *LoyaltyService) GetCustomerSummary(c *gin.Context) {
 		LineItemsCount:   totals.LineItemsCount,
 		LastPurchaseAt:   totals.LastPurchaseAt,
 		TopItems:         topItems,
+		RecentPoints:     recentPoints,
 	})
 }

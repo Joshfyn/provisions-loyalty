@@ -21,6 +21,8 @@ const (
 	ReqBodyStartStockCount        = "start_stock_count"
 	ReqBodyRecordCounts           = "record_counts"
 	ReqBodyCountID                = "count_id"
+	ReqBodyRedeemPoints           = "redeem_points"
+	ReqBodyAdjustPoints           = "adjust_points"
 )
 
 const MaxSyncBodyBytes = 5 << 20

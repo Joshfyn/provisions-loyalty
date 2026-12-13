@@ -509,6 +509,56 @@ paths:
         "404": { $ref: "#/components/responses/CodedError" }
         "409": { $ref: "#/components/responses/CodedError" }
 
+  /api/v1/customers/{phone}/redemptions:
+    post:
+      summary: Spend points at the till
+      description: A retry with the same idempotency_key returns the first result with 200. Two redemptions at the same moment can never take the balance below zero.
+      security: [{ deviceKey: [] }, { ownerKey: [] }]
+      parameters:
+        - { name: phone, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [idempotency_key, points]
+              properties:
+                idempotency_key: { type: string, format: uuid }
+                points: { type: integer, format: int64, minimum: 1 }
+      responses:
+        "200": { description: Repeat of an earlier redemption, content: { application/json: { schema: { $ref: "#/components/schemas/PointsChange" } } } }
+        "201": { description: Saved, content: { application/json: { schema: { $ref: "#/components/schemas/PointsChange" } } } }
+        "400": { $ref: "#/components/responses/CodedError" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/CodedError" }
+        "409": { $ref: "#/components/responses/CodedError" }
+
+  /api/v1/customers/{phone}/adjustments:
+    post:
+      summary: Add or remove points with a reason
+      security: [{ ownerKey: [] }]
+      parameters:
+        - { name: phone, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [idempotency_key, points, reason]
+              properties:
+                idempotency_key: { type: string, format: uuid }
+                points: { type: integer, format: int64, description: "Positive to add, negative to remove; never zero" }
+                reason: { type: string, minLength: 1, maxLength: 200 }
+      responses:
+        "200": { description: Repeat of an earlier adjustment, content: { application/json: { schema: { $ref: "#/components/schemas/PointsChange" } } } }
+        "201": { description: Saved, content: { application/json: { schema: { $ref: "#/components/schemas/PointsChange" } } } }
+        "400": { $ref: "#/components/responses/CodedError" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/CodedError" }
+        "409": { $ref: "#/components/responses/CodedError" }
+
 components:
   parameters:
     CountID: { name: id, in: path, required: true, schema: { type: string, format: uuid } }
@@ -558,7 +608,7 @@ components:
       properties:
         error:
           type: string
-          enum: [validation_error, not_found, internal_error, supplier_exists, unknown_product, unknown_line, order_not_editable, order_not_receivable, over_receipt, over_return, empty_count, not_in_count, count_not_open, count_not_closed, invalid_count]
+          enum: [validation_error, not_found, internal_error, supplier_exists, unknown_product, unknown_line, order_not_editable, order_not_receivable, over_receipt, over_return, insufficient_points, idempotency_conflict, empty_count, not_in_count, count_not_open, count_not_closed, invalid_count]
         message: { type: string }
 
     Health:
@@ -632,6 +682,11 @@ components:
           type: array
           maxItems: 5
           items: { $ref: "#/components/schemas/TopItem" }
+        recent_points:
+          type: array
+          maxItems: 10
+          description: Latest point changes, newest first
+          items: { $ref: "#/components/schemas/PointsEntry" }
 
     SyncItem:
       type: object
@@ -974,3 +1029,18 @@ components:
         closed_at: { type: string, format: date-time, nullable: true }
         approved_at: { type: string, format: date-time, nullable: true }
         lines: { type: array, items: { $ref: "#/components/schemas/StockCountLine" } }
+
+    PointsEntry:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        points_delta: { type: integer, format: int64 }
+        reason: { type: string, enum: [purchase, redemption, adjustment, milestone_bonus] }
+        note: { type: string, nullable: true }
+        created_at: { type: string, format: date-time }
+
+    PointsChange:
+      type: object
+      properties:
+        entry: { $ref: "#/components/schemas/PointsEntry" }
+        points_balance: { type: integer, format: int64 }

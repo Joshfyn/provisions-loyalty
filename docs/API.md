@@ -93,6 +93,20 @@ curl -s localhost:8080/api/v1/customers/08012345601/summary
 
 Returns `customer`, `total_spend_kobo`, `points_balance`, `transaction_count`, `line_items_count`, `last_purchase_at` and up to five `top_items` by spend. `404` if the customer doesn't exist.
 
+## Points
+
+Points are only ever added as new rows in `loyalty_ledger`; rows are never changed. Errors here have a code and a message.
+
+- `POST /api/v1/customers/:phone/redemptions` (till or owner key) with `idempotency_key` and `points` spends points. It returns `201` with the new row and `points_balance`. A retry with the same key returns the first result with `200`. More than the balance is `409 insufficient_points`, and two redemptions at the same moment can never take the balance below zero. A key used before for a different amount is `409 idempotency_conflict`.
+- `POST /api/v1/customers/:phone/adjustments` (owner key only) with `idempotency_key`, `points` (positive adds, negative removes) and `reason` corrects a balance. No reason or a blank one is `400 validation_error`. Removing more than the balance is `409 insufficient_points`.
+- The customer summary has `recent_points`: the last 10 changes, newest first.
+
+```bash
+curl -s -X POST localhost:8080/api/v1/customers/08012345601/redemptions \
+  -H "X-DEVICE-KEY: $TILL_KEY" -H 'Content-Type: application/json' \
+  -d '{"idempotency_key":"'$(uuidgen)'","points":80}'
+```
+
 ## Products
 
 Reading is open. Creating and changing products and categories needs the owner key in the `X-OWNER-KEY` header. Those routes answer 401 with a wrong key, and 503 until `OWNER_API_KEY` is set on the server.

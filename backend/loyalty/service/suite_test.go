@@ -32,6 +32,11 @@ func (ts *TestSuiteData) SetupSuite() {
 
 // doRequest sends a JSON request with the owner key and returns the recorder.
 func (ts *TestSuiteData) doRequest(method, path string, body interface{}) *httptest.ResponseRecorder {
+	return ts.doRequestWithKey(method, path, body, "X-OWNER-KEY", testOwnerKey)
+}
+
+// doRequestWithKey sends a JSON request with one auth header, or none when header is empty.
+func (ts *TestSuiteData) doRequestWithKey(method, path string, body interface{}, header, key string) *httptest.ResponseRecorder {
 	var payload []byte
 	if body != nil {
 		var err error
@@ -40,7 +45,9 @@ func (ts *TestSuiteData) doRequest(method, path string, body interface{}) *httpt
 	}
 	req := httptest.NewRequest(method, path, bytes.NewReader(payload))
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("X-OWNER-KEY", testOwnerKey)
+	if header != "" {
+		req.Header.Set(header, key)
+	}
 	w := httptest.NewRecorder()
 	testRouter.ServeHTTP(w, req)
 	return w
