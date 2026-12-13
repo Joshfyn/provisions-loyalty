@@ -12,7 +12,10 @@ import (
 )
 
 // Message kinds.
-const KindReceipt = "receipt"
+const (
+	KindReceipt  = "receipt"
+	KindStockLow = "stock_low"
+)
 
 // Channels.
 const (
@@ -26,11 +29,12 @@ const (
 	DeliveryFailed    = "failed"
 )
 
-// Message is one message to a customer, made from an outbox event.
+// Message is one message to a customer, or to the owner, made from an outbox event.
 type Message struct {
 	ID            uuid.UUID
 	OutboxEventID uuid.UUID
-	CustomerID    uuid.UUID
+	CustomerID    *uuid.UUID
+	ToOwner       bool
 	Kind          string
 	Body          string
 	Attempts      int
@@ -46,11 +50,12 @@ type Recipient struct {
 // CreateMessage queues the message. A second message for the same event is ignored.
 func (m *Message) CreateMessage(ctx context.Context, db db.DBTX) error {
 	_, err := db.Exec(ctx, `
-		INSERT INTO messages (outbox_event_id, customer_id, kind, body)
-		VALUES      ($1, $2, $3, $4)
+		INSERT INTO messages (outbox_event_id, customer_id, to_owner, kind, body)
+		VALUES      ($1, $2, $3, $4, $5)
 		ON CONFLICT (outbox_event_id) DO NOTHING`,
 		m.OutboxEventID,
 		m.CustomerID,
+		m.ToOwner,
 		m.Kind,
 		m.Body,
 	)
@@ -74,7 +79,7 @@ func ClaimDueMessages(ctx context.Context, db db.DBTX, limit int, lease time.Dur
 		                FOR UPDATE SKIP LOCKED
 		            ) due
 		WHERE       m.id = due.id
-		RETURNING   m.id, m.outbox_event_id, m.customer_id, m.kind, m.body, m.attempts`,
+		RETURNING   m.id, m.outbox_event_id, m.customer_id, m.to_owner, m.kind, m.body, m.attempts`,
 		limit,
 		lease.Seconds(),
 	)
@@ -86,7 +91,7 @@ func ClaimDueMessages(ctx context.Context, db db.DBTX, limit int, lease time.Dur
 	messages := []Message{}
 	for rows.Next() {
 		var m Message
-		if err := rows.Scan(&m.ID, &m.OutboxEventID, &m.CustomerID, &m.Kind, &m.Body, &m.Attempts); err != nil {
+		if err := rows.Scan(&m.ID, &m.OutboxEventID, &m.CustomerID, &m.ToOwner, &m.Kind, &m.Body, &m.Attempts); err != nil {
 			return nil, err
 		}
 		messages = append(messages, m)

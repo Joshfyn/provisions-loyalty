@@ -33,3 +33,22 @@ func TestKgToGrams(t *testing.T) {
 		})
 	}
 }
+
+func TestFormatKg(t *testing.T) {
+	tests := []struct {
+		name     string
+		args     int64
+		expected string
+	}{
+		{name: "whole kg", args: 12_000, expected: "12 kg"},
+		{name: "half kg", args: 48_500, expected: "48.5 kg"},
+		{name: "grams", args: 1_234, expected: "1.234 kg"},
+		{name: "below zero", args: -2_500, expected: "-2.5 kg"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.expected, FormatKg(tt.args))
+		})
+	}
+}

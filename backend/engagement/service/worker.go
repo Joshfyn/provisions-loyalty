@@ -11,8 +11,11 @@ import (
 
 	"provisions-loyalty/engagement/model"
 	"provisions-loyalty/lib/money"
+	"provisions-loyalty/lib/pricing"
 	"provisions-loyalty/lib/ratelimit"
 	"provisions-loyalty/lib/sender"
+	"provisions-loyalty/lib/weight"
+	loyaltymodel "provisions-loyalty/loyalty/model"
 )
 
 // errCapped means the provider's send cap for this minute is used up.
@@ -79,6 +82,12 @@ func (svc *EngagementService) queueMessages(ctx context.Context) (int, error) {
 }
 
 func (svc *EngagementService) queueMessage(ctx context.Context, tx pgx.Tx, ev model.OutboxEvent) error {
+	if ev.EventType == model.EventStockLow {
+		if err := svc.queueStockAlert(ctx, tx, ev); err != nil {
+			return err
+		}
+		return ev.MarkProcessed(ctx, tx)
+	}
 	if ev.CustomerID != nil {
 		agreed, err := model.HasAnyConsent(ctx, tx, *ev.CustomerID)
 		if err != nil {
@@ -87,7 +96,7 @@ func (svc *EngagementService) queueMessage(ctx context.Context, tx pgx.Tx, ev mo
 		if agreed {
 			msg := model.Message{
 				OutboxEventID: ev.ID,
-				CustomerID:    *ev.CustomerID,
+				CustomerID:    ev.CustomerID,
 				Kind:          model.KindReceipt,
 				Body:          receiptText(ev),
 			}
@@ -97,6 +106,48 @@ func (svc *EngagementService) queueMessage(ctx context.Context, tx pgx.Tx, ev mo
 		}
 	}
 	return ev.MarkProcessed(ctx, tx)
+}
+
+// queueStockAlert makes the owner's low-stock message with the suggested order. With no owner number set, it makes none.
+func (svc *EngagementService) queueStockAlert(ctx context.Context, tx pgx.Tx, ev model.OutboxEvent) error {
+	if svc.OwnerPhone == "" {
+		return nil
+	}
+	product, err := ev.GetProductLabel(ctx, tx)
+	if err != nil {
+		return err
+	}
+	suggestion, err := loyaltymodel.SuggestReorderFor(ctx, tx, ev.ProductID, time.Now())
+	if err != nil {
+		return err
+	}
+	msg := model.Message{
+		OutboxEventID: ev.ID,
+		ToOwner:       true,
+		Kind:          model.KindStockLow,
+		Body:          stockAlertText(product, ev, suggestion),
+	}
+	return msg.CreateMessage(ctx, tx)
+}
+
+// stockAlertText names the item, its stock against the reorder point, and what to order.
+func stockAlertText(product model.ProductLabel, ev model.OutboxEvent, suggestion *loyaltymodel.ReorderSuggestion) string {
+	amount := func(q int64) string {
+		if product.UnitType == string(pricing.UnitTypeWeightGrams) {
+			return weight.FormatKg(q)
+		}
+		return fmt.Sprintf("%d items", q)
+	}
+	text := fmt.Sprintf("Low stock: %s (%s) is at %s, below the reorder point of %s.",
+		product.Name, product.SKU, amount(ev.Quantity), amount(ev.ReorderPoint))
+	if suggestion == nil {
+		return text
+	}
+	unit := "items"
+	if suggestion.PackName != nil {
+		unit = *suggestion.PackName
+	}
+	return text + fmt.Sprintf(" Suggested order: %d x %s from %s.", suggestion.Packs, unit, suggestion.Supplier)
 }
 
 // receiptText is the plain receipt until PL-16 adds templates.
@@ -116,9 +167,15 @@ type route struct {
 
 // deliver tries WhatsApp, then SMS, on the channels the customer agreed to, and records each attempt.
 func (svc *EngagementService) deliver(ctx context.Context, msg *model.Message) error {
-	rcpt, err := msg.GetRecipient(ctx, svc.DB)
-	if err != nil {
-		return err
+	rcpt := model.Recipient{PhoneNumber: svc.OwnerPhone, WhatsApp: true, SMS: true}
+	if !msg.ToOwner {
+		var err error
+		if rcpt, err = msg.GetRecipient(ctx, svc.DB); err != nil {
+			return err
+		}
+	}
+	if rcpt.PhoneNumber == "" {
+		return msg.Finish(ctx, svc.DB, "skipped", "no owner number set")
 	}
 	var routes []route
 	if rcpt.WhatsApp {

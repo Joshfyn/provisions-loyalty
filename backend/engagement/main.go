@@ -12,6 +12,7 @@ import (
 	"provisions-loyalty/lib"
 	"provisions-loyalty/lib/db"
 	"provisions-loyalty/lib/migrate"
+	"provisions-loyalty/lib/phone"
 	"provisions-loyalty/lib/ratelimit"
 	clog "provisions-loyalty/logger"
 )
@@ -47,6 +48,13 @@ func main() {
 		log.Fatal(err)
 	}
 
+	ownerPhone := ""
+	if raw := os.Getenv("OWNER_WHATSAPP_NUMBER"); raw != "" {
+		if ownerPhone, err = phone.Normalize(raw); err != nil {
+			log.Fatal("OWNER_WHATSAPP_NUMBER is not a valid phone number")
+		}
+	}
+
 	svc := service.EngagementService{
 		DB:              pool,
 		Logger:          *clog.MustNew(service.ServiceName, os.Getenv("SENTRY_DSN")),
@@ -54,6 +62,7 @@ func main() {
 		SMS:             sms,
 		WhatsAppLimiter: whatsAppLimiter,
 		SMSLimiter:      smsLimiter,
+		OwnerPhone:      ownerPhone,
 		MetaAppSecret:   os.Getenv("META_APP_SECRET"),
 		MetaVerifyToken: os.Getenv("META_VERIFY_TOKEN"),
 		TermiiSecret:    os.Getenv("TERMII_WEBHOOK_SECRET"),

@@ -681,6 +681,92 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/CodedError" }
 
+  /api/v1/products/{sku}/reorder:
+    put:
+      summary: Set an item's reorder point, safety stock, supplier and order pack
+      security: [{ ownerKey: [] }]
+      parameters:
+        - { name: sku, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [supplier_id]
+              properties:
+                reorder_point: { type: integer, format: int64, minimum: 0, description: Grams for weighed items }
+                safety_stock: { type: integer, format: int64, minimum: 0 }
+                supplier_id: { type: integer, format: int64 }
+                pack_name: { type: string }
+      responses:
+        "200":
+          description: Saved
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sku: { type: string }
+                  reorder_point: { type: integer, format: int64 }
+                  safety_stock: { type: integer, format: int64 }
+                  supplier_id: { type: integer, format: int64 }
+                  pack_name: { type: string, nullable: true }
+                  low_since: { type: string, format: date-time, nullable: true }
+        "400": { $ref: "#/components/responses/CodedError" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/CodedError" }
+
+  /api/v1/reorder-suggestions:
+    get:
+      summary: Open reorder suggestions
+      security: [{ ownerKey: [] }]
+      responses:
+        "200":
+          description: Suggestions by supplier
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  suggestions: { type: array, items: { $ref: "#/components/schemas/ReorderSuggestion" } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/v1/reorder-suggestions/build:
+    post:
+      summary: Work out fresh suggestions now
+      security: [{ ownerKey: [] }]
+      responses:
+        "200":
+          description: The new suggestions
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  suggestions: { type: array, items: { $ref: "#/components/schemas/ReorderSuggestion" } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/v1/reorder-suggestions/{id}/accept:
+    post:
+      summary: Turn a suggestion into a draft purchase order
+      security: [{ ownerKey: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, format: int64 } }
+      responses:
+        "201":
+          description: Accepted
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  suggestion: { $ref: "#/components/schemas/ReorderSuggestion" }
+                  purchase_order: { $ref: "#/components/schemas/PurchaseOrder" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/CodedError" }
+        "409": { $ref: "#/components/responses/CodedError" }
+
 components:
   parameters:
     CountID: { name: id, in: path, required: true, schema: { type: string, format: uuid } }
@@ -730,7 +816,7 @@ components:
       properties:
         error:
           type: string
-          enum: [validation_error, not_found, internal_error, supplier_exists, unknown_product, unknown_line, order_not_editable, order_not_receivable, over_receipt, over_return, insufficient_points, idempotency_conflict, empty_count, not_in_count, count_not_open, count_not_closed, invalid_count]
+          enum: [validation_error, not_found, internal_error, supplier_exists, unknown_product, unknown_line, order_not_editable, order_not_receivable, over_receipt, over_return, insufficient_points, idempotency_conflict, empty_count, not_in_count, count_not_open, count_not_closed, invalid_count, suggestion_not_open]
         message: { type: string }
 
     Health:
@@ -1199,3 +1285,23 @@ components:
         spend_90d_kobo: { type: integer, format: int64 }
         spend_total_kobo: { type: integer, format: int64 }
         at_risk: { type: boolean }
+
+    ReorderSuggestion:
+      type: object
+      properties:
+        id: { type: integer, format: int64 }
+        sku: { type: string }
+        name: { type: string }
+        unit_type: { type: string, enum: [unit, weight_grams] }
+        supplier_id: { type: integer, format: int64 }
+        supplier: { type: string }
+        pack_name: { type: string, nullable: true }
+        pack_quantity: { type: integer, format: int64 }
+        sold_28d: { type: integer, format: int64 }
+        lead_time_days: { type: integer }
+        safety_stock: { type: integer, format: int64 }
+        on_hand: { type: integer, format: int64 }
+        quantity_needed: { type: integer, format: int64 }
+        packs: { type: integer, format: int64 }
+        status: { type: string, enum: [open, accepted] }
+        purchase_order_id: { type: string, format: uuid, nullable: true }

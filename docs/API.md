@@ -131,6 +131,15 @@ Owner key only:
 - `GET /api/v1/analytics/at-risk?limit=100&offset=0` lists at-risk customers from the last run, highest 90-day spend first, with `phone_number`, `full_name`, `segment`, `last_visit_at`, `days_since_last_visit`, `usual_gap_days`, visits and spend.
 - `PUT /api/v1/customers/:phone/segment` with `segment` set to `household` or `commercial` sets it by hand. `auto` hands the customer back to the rule.
 
+## Low stock and reordering
+
+Owner key only. Quantities are grams for weighed items and items for the rest.
+
+- `PUT /api/v1/products/:sku/reorder` with `reorder_point`, `safety_stock`, `supplier_id` and an optional `pack_name` (the pack you order in, such as `carton 10kg`). Unknown supplier is `400 validation_error`, unknown pack `400 unknown_product`, unknown item `404`.
+- **Alert.** When stock first falls below the reorder point, from any movement (sale, waste, count, return), the database queues one `stock.low` event in the same transaction. There is no repeat until stock is back at or above the point, and then the next fall alerts again. Setting a point above current stock alerts at once. `low_since` shows an open alert. The engagement service sends it to `OWNER_WHATSAPP_NUMBER` (WhatsApp, then SMS), for example: "Low stock: Sample Chicken (FRZ-CHK-HLAP) is at 45 kg, below the reorder point of 50 kg. Suggested order: 1 x carton 10kg from Sample Supplier."
+- **Suggestions.** Each night (or `POST /api/v1/reorder-suggestions/build`), every item with settings gets: average daily sales over the last 28 days × the supplier's lead time + safety stock − stock on hand (below zero counts as none), rounded up to whole packs. Items that need nothing get no suggestion. Building again replaces the open suggestions. `GET /api/v1/reorder-suggestions` lists them with `sold_28d`, `lead_time_days`, `safety_stock`, `on_hand`, `quantity_needed` and `packs`.
+- `POST /api/v1/reorder-suggestions/:id/accept` makes a draft purchase order for the supplier, for `packs` of the pack, at the last cost paid for that item and pack. Accepting twice is `409 suggestion_not_open`.
+
 ## Products
 
 Reading is open. Creating and changing products and categories needs the owner key in the `X-OWNER-KEY` header. Those routes answer 401 with a wrong key, and 503 until `OWNER_API_KEY` is set on the server.

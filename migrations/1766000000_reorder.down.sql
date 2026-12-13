@@ -1,0 +1,14 @@
+ALTER TABLE messages DROP CONSTRAINT IF EXISTS messages_recipient;
+ALTER TABLE messages DROP COLUMN IF EXISTS to_owner;
+ALTER TABLE message_attempts DISABLE TRIGGER trg_message_attempts_no_update;
+DELETE FROM message_attempts WHERE message_id IN (SELECT id FROM messages WHERE customer_id IS NULL);
+ALTER TABLE message_attempts ENABLE TRIGGER trg_message_attempts_no_update;
+DELETE FROM messages WHERE customer_id IS NULL;
+ALTER TABLE messages ALTER COLUMN customer_id SET NOT NULL;
+DROP TABLE IF EXISTS reorder_suggestions;
+DROP TYPE IF EXISTS reorder_suggestion_status;
+DROP TRIGGER IF EXISTS trg_reorder_settings_low_stock ON product_reorder_settings;
+DROP TRIGGER IF EXISTS trg_stock_levels_low_stock ON stock_levels;
+DROP FUNCTION IF EXISTS trg_check_low_stock();
+DROP FUNCTION IF EXISTS check_low_stock(BIGINT);
+DROP TABLE IF EXISTS product_reorder_settings;

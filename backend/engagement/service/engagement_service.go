@@ -33,6 +33,9 @@ type EngagementService struct {
 	WhatsAppLimiter ratelimit.ILimiter
 	SMSLimiter      ratelimit.ILimiter
 
+	// OwnerPhone gets stock alerts, in E.164. Empty means no alerts are sent.
+	OwnerPhone string
+
 	MetaAppSecret   string
 	MetaVerifyToken string
 	TermiiSecret    string

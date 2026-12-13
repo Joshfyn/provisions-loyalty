@@ -2,6 +2,7 @@ package weight
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 )
 
@@ -45,4 +46,16 @@ func digits(s string) bool {
 		}
 	}
 	return true
+}
+
+// FormatKg writes grams as kg with no trailing zeros, such as 48.5 kg or 12 kg.
+func FormatKg(grams int64) string {
+	sign := ""
+	if grams < 0 {
+		sign = "-"
+		grams = -grams
+	}
+	text := fmt.Sprintf("%d.%03d", grams/1000, grams%1000)
+	text = strings.TrimRight(strings.TrimRight(text, "0"), ".")
+	return sign + text + " kg"
 }

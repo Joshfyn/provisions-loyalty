@@ -56,22 +56,22 @@ The API runs on `http://localhost:8080`.
 curl -s localhost:8080/health
 ```
 
-## Refresh customers every night
+## Run the nightly jobs
 
-Customer stats, segments and the at-risk list come from a nightly job. Run it once by hand:
+Customer stats, segments, the at-risk list and reorder suggestions come from one nightly job. Run it once by hand:
 
 ```bash
 cd backend
-go run ./refresh-customers
+go run ./nightly
 ```
 
 To run it every night at 02:00, add a cron line (`crontab -e`), changing the path to your copy:
 
 ```
-0 2 * * * cd /path/to/provisions-loyalty/backend && DATABASE_URL=... go run ./refresh-customers
+0 2 * * * cd /path/to/provisions-loyalty/backend && DATABASE_URL=... go run ./nightly
 ```
 
-The owner can also run it at any time with `POST /api/v1/analytics/refresh`.
+The owner can also run each part at any time with `POST /api/v1/analytics/refresh` and `POST /api/v1/reorder-suggestions/build`.
 
 ## Run the messaging service
 
@@ -82,7 +82,7 @@ cd backend
 ENGAGEMENT_SERVICE_PORT=8081 go run engagement/main.go
 ```
 
-With no provider set it uses console senders, which print each message instead of sending it. To send for real, set `WHATSAPP_PROVIDER=meta` with `META_TOKEN`, `META_PHONE_NUMBER_ID`, `META_APP_SECRET` and `META_VERIFY_TOKEN`, and `SMS_PROVIDER=termii` with `TERMII_API_KEY`, `TERMII_SENDER_ID` and `TERMII_WEBHOOK_SECRET`. With `ENV=prod` it refuses to start with console senders.
+With no provider set it uses console senders, which print each message instead of sending it. To send for real, set `WHATSAPP_PROVIDER=meta` with `META_TOKEN`, `META_PHONE_NUMBER_ID`, `META_APP_SECRET` and `META_VERIFY_TOKEN`, and `SMS_PROVIDER=termii` with `TERMII_API_KEY`, `TERMII_SENDER_ID` and `TERMII_WEBHOOK_SECRET`. With `ENV=prod` it refuses to start with console senders. Set `OWNER_WHATSAPP_NUMBER` to send low-stock alerts to the owner.
 
 You can run more than one copy; no message is sent twice.
 

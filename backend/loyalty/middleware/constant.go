@@ -28,6 +28,8 @@ const (
 	ReqBodyInboundMessage         = "inbound_message"
 	ReqBodySetSegment             = "set_segment"
 	ReqBodyAtRisk                 = "at_risk"
+	ReqBodySetReorderSettings     = "set_reorder_settings"
+	ReqBodySuggestionID           = "suggestion_id"
 )
 
 const MaxSyncBodyBytes = 5 << 20
