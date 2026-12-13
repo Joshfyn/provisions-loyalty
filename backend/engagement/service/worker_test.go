@@ -58,7 +58,7 @@ func (ts *TestSuiteData) TestRunOnce() {
 			beforeTest: func(whatsApp, _ *mockSender.ISender, limiter *mockRatelimit.ILimiter, _ uuid.UUID) {
 				limiter.On("Allow", mock.Anything, "meta").Return(true, 0, nil).Once()
 				whatsApp.On("Send", mock.Anything, mock.MatchedBy(func(msg sender.Message) bool {
-					return msg.To != "" && msg.Body == "Thank you for shopping with us. Total: ₦10,550.00. You earned 105 points. Reply STOP to stop messages."
+					return msg.To != "" && msg.Template != nil && msg.Template.Name == TemplateReceipt
 				})).Return(providerIDs("wamid.")).Once()
 			},
 			expected: expected{message: true, status: "sent", channel: "whatsapp", attempts: 1, tries: []string{"whatsapp:true"}},
@@ -69,7 +69,9 @@ func (ts *TestSuiteData) TestRunOnce() {
 			beforeTest: func(whatsApp, sms *mockSender.ISender, limiter *mockRatelimit.ILimiter, _ uuid.UUID) {
 				limiter.On("Allow", mock.Anything, "meta").Return(true, 0, nil).Once()
 				whatsApp.On("Send", mock.Anything, mock.Anything).Return("", errors.New("meta status 400 code 131026")).Once()
-				sms.On("Send", mock.Anything, mock.Anything).Return(providerIDs("tm-")).Once()
+				sms.On("Send", mock.Anything, mock.MatchedBy(func(msg sender.Message) bool {
+					return msg.Template == nil && msg.Body != ""
+				})).Return(providerIDs("tm-")).Once()
 			},
 			expected: expected{message: true, status: "sent", channel: "sms", attempts: 1, tries: []string{"whatsapp:false", "sms:true"}},
 		},

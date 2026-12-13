@@ -65,9 +65,10 @@ func (s *StockLevel) GetStockLevels(ctx context.Context, db db.DBTX, onlyNegativ
 // CreateSaleMovements takes each line of a saved sale out of stock.
 func CreateSaleMovements(ctx context.Context, db db.DBTX, transactionID uuid.UUID) error {
 	_, err := db.Exec(ctx, `
-		INSERT INTO stock_movements (product_id, movement_type, quantity_delta, transaction_id)
-		SELECT product_id, 'sale', -quantity_or_grams, transaction_id
-		FROM transaction_items
-		WHERE transaction_id = $1`, transactionID)
+		INSERT INTO stock_movements (product_id, movement_type, quantity_delta, transaction_id, unit_cost_kobo)
+		SELECT ti.product_id, 'sale', -ti.quantity_or_grams, ti.transaction_id, pc.average_cost_kobo
+		FROM transaction_items ti
+		LEFT JOIN product_costs pc ON pc.product_id = ti.product_id
+		WHERE ti.transaction_id = $1`, transactionID)
 	return err
 }

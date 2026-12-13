@@ -24,7 +24,7 @@ func fakeProvider(t *testing.T, status int, body string, got *map[string]interfa
 	return srv
 }
 
-var testMessage = Message{ID: "msg-1", To: "+2348012345601", Body: "Thank you"}
+var testMessage = Message{ID: "msg-1", To: "+2348012345601", Body: "Thank you", Template: &Template{Name: "receipt_v1", Params: []string{"2 x Maggi", "₦500.00"}}}
 
 func TestWhatsAppSend(t *testing.T) {
 	type expected struct {
@@ -53,6 +53,8 @@ func TestWhatsAppSend(t *testing.T) {
 			assert.Equal(t, "Bearer token-1", headers.Get("Authorization"))
 			assert.Equal(t, "2348012345601", got["to"])
 			assert.Equal(t, "whatsapp", got["messaging_product"])
+			assert.Equal(t, "template", got["type"])
+			assert.Equal(t, "receipt_v1", got["template"].(map[string]interface{})["name"])
 			assert.Equal(t, tt.expected.id, id)
 			if tt.expected.err != "" {
 				assert.ErrorIs(t, err, ErrProvider)

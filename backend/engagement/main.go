@@ -15,6 +15,7 @@ import (
 	"provisions-loyalty/lib/phone"
 	"provisions-loyalty/lib/ratelimit"
 	clog "provisions-loyalty/logger"
+	loyaltymodel "provisions-loyalty/loyalty/model"
 )
 
 func main() {
@@ -56,20 +57,22 @@ func main() {
 	}
 
 	svc := service.EngagementService{
-		DB:              pool,
-		Logger:          *clog.MustNew(service.ServiceName, os.Getenv("SENTRY_DSN")),
-		WhatsApp:        whatsApp,
-		SMS:             sms,
-		WhatsAppLimiter: whatsAppLimiter,
-		SMSLimiter:      smsLimiter,
-		OwnerPhone:      ownerPhone,
-		MetaAppSecret:   os.Getenv("META_APP_SECRET"),
-		MetaVerifyToken: os.Getenv("META_VERIFY_TOKEN"),
-		TermiiSecret:    os.Getenv("TERMII_WEBHOOK_SECRET"),
-		BatchSize:       lib.GetEnvInt("ENGAGEMENT_BATCH_SIZE", service.DefaultBatchSize),
-		MaxAttempts:     lib.GetEnvInt("ENGAGEMENT_MAX_ATTEMPTS", service.DefaultMaxAttempts),
-		RetryBase:       service.DefaultRetryBase,
-		Lease:           service.DefaultLease,
+		DB:                pool,
+		Logger:            *clog.MustNew(service.ServiceName, os.Getenv("SENTRY_DSN")),
+		WhatsApp:          whatsApp,
+		SMS:               sms,
+		WhatsAppLimiter:   whatsAppLimiter,
+		SMSLimiter:        smsLimiter,
+		OwnerPhone:        ownerPhone,
+		RewardEveryPoints: int64(lib.GetEnvInt("REWARD_EVERY_POINTS", service.DefaultRewardEvery)),
+		NameBonusPoints:   int64(lib.GetEnvInt("NAME_BONUS_POINTS", loyaltymodel.DefaultNameBonusPoints)),
+		MetaAppSecret:     os.Getenv("META_APP_SECRET"),
+		MetaVerifyToken:   os.Getenv("META_VERIFY_TOKEN"),
+		TermiiSecret:      os.Getenv("TERMII_WEBHOOK_SECRET"),
+		BatchSize:         lib.GetEnvInt("ENGAGEMENT_BATCH_SIZE", service.DefaultBatchSize),
+		MaxAttempts:       lib.GetEnvInt("ENGAGEMENT_MAX_ATTEMPTS", service.DefaultMaxAttempts),
+		RetryBase:         service.DefaultRetryBase,
+		Lease:             service.DefaultLease,
 	}
 
 	go svc.Run(context.Background(), time.Duration(lib.GetEnvInt("ENGAGEMENT_POLL_SECONDS", 5))*time.Second)

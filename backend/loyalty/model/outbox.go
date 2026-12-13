@@ -18,6 +18,7 @@ type TransactionCreatedPayload struct {
 	CustomerID      *uuid.UUID `json:"customer_id"`
 	TotalAmountKobo int64      `json:"total_amount_kobo"`
 	PointsAwarded   int64      `json:"points_awarded"`
+	BalanceAfter    *int64     `json:"balance_after"`
 }
 
 // QueueTransactionCreated adds the sale's outbox event. A second call for the same sale adds nothing.

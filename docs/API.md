@@ -144,6 +144,14 @@ Owner key only. Quantities are grams for weighed items and items for the rest.
 - **Suggestions.** Each night (or `POST /api/v1/reorder-suggestions/build`), every item with settings gets: average daily sales over the last 28 days × the supplier's lead time + safety stock − stock on hand (below zero counts as none), rounded up to whole packs. Items that need nothing get no suggestion. Building again replaces the open suggestions. `GET /api/v1/reorder-suggestions` lists them with `sold_28d`, `lead_time_days`, `safety_stock`, `on_hand`, `quantity_needed` and `packs`.
 - `POST /api/v1/reorder-suggestions/:id/accept` makes a draft purchase order for the supplier, for `packs` of the pack, at the last cost paid for that item and pack. Accepting twice is `409 suggestion_not_open`.
 
+## Inventory reports
+
+Owner key only. Each report takes `format=csv` to download the same figures as a CSV file. Money is kobo.
+
+- `GET /api/v1/reports/stock-value` lists every item with stock: `quantity_on_hand`, `average_cost_kobo` and `value_kobo` (quantity × average cost, per kg for weighed items, rounded half up). Stock below zero is worth nothing. `total_value_kobo` is the sum. The CSV ends with a `TOTAL` row.
+- `GET /api/v1/reports/margin?month=2026-12` lists each item's `sales_kobo`, `cost_kobo` (cost of goods) and `margin_kobo` for sales that month (Lagos time), and the same per category. `margin_bp` is the margin as basis points of sales (3333 is 33.33%). A sale's cost is the average cost when it was sold, saved on its stock movement; lines sold before any cost was known count as zero cost and are counted in `cost_missing_lines`.
+- `GET /api/v1/reports/losses?month=2026-12` lists what was lost that month per item and reason: `thawed`, `expired`, `damaged` (waste) and `count_difference` (approved stock counts; a negative value is a gain), with `quantity_lost` and `value_kobo` at the cost saved on each movement. `by_reason_kobo` totals each reason.
+
 ## Products
 
 Reading is open. Creating and changing products and categories needs the owner key in the `X-OWNER-KEY` header. Those routes answer 401 with a wrong key, and 503 until `OWNER_API_KEY` is set on the server.
@@ -239,3 +247,23 @@ All POST webhooks check a signature over the raw body before reading it. A missi
 - `GET /webhooks/whatsapp` answers Meta's setup check: with `hub.mode=subscribe` and the right `hub.verify_token` it returns `hub.challenge`; otherwise `403`.
 - `POST /webhooks/whatsapp` needs `X-Hub-Signature-256: sha256=<hex HMAC-SHA256 of the body with META_APP_SECRET>`. Statuses `delivered` and `read` mark a sent message delivered, and `failed` marks it failed. Text replies go through the STOP and START rules.
 - `POST /webhooks/sms` needs `X-Termii-Signature: <hex HMAC-SHA512 of the body with TERMII_WEBHOOK_SECRET>` and a body with `message_id` and `status`. `Delivered` marks the SMS delivered; `Failed`, `Rejected` and `Expired` mark it failed.
+
+### Customer messages
+
+For each sale by a customer who agreed to messages, the service queues:
+
+- **A receipt** with the items, the total, the points earned and the new balance.
+- **A reward message** when the sale takes the balance past a multiple of `REWARD_EVERY_POINTS` (default 500). Each threshold is announced once per customer, so passing 500 and then 1000 in one day sends two messages, and passing 500 again after spending points sends none.
+- **A name request** for a customer with no name, from their second visit, at most once every 30 days. A reply that looks like a name (up to four words of letters) saves it and adds a one-time `milestone_bonus` of `NAME_BONUS_POINTS` (default 50). Only one bonus row can ever exist per customer.
+
+Reaching a higher bulk-price tier at the nightly refresh queues a `tier.reached` event and one message.
+
+WhatsApp sends approved templates; SMS sends plain text of 160 characters or fewer, using NGN instead of ₦ (₦ would cut an SMS to 70 characters). Register these templates with Meta, in English, exactly as written:
+
+| Template | Text |
+|---|---|
+| `receipt_v1` | Thank you for shopping with us. Items: {{1}}. Total: {{2}}. Points earned: {{3}}. Your balance: {{4}} points. Reply STOP to stop messages. |
+| `name_request_v1` | Thanks for coming back! Reply with your name so we can greet you properly, and get {{1}} bonus points. Reply STOP to stop messages. |
+| `reward_v1` | Well done! You have passed {{1}} points. Your balance is {{2}} points. Reply STOP to stop messages. |
+| `tier_reached_v1` | You are now a {{1}} bulk customer. Ask at the till about your bulk prices. Reply STOP to stop messages. |
+| `stock_low_v1` | Low stock: {{1}} is at {{2}}, below the reorder point of {{3}}. {{4}} |

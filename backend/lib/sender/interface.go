@@ -4,11 +4,19 @@ package sender
 
 import "context"
 
-// Message is one text to send. To is an E.164 phone number.
+// Template is an approved WhatsApp template and the values for its {{1}}, {{2}}, ... slots.
+type Template struct {
+	Name   string
+	Params []string
+}
+
+// Message is one message to send. To is an E.164 phone number. Body is the plain text, used for SMS;
+// WhatsApp sends Template instead when it is set.
 type Message struct {
-	ID   string
-	To   string
-	Body string
+	ID       string
+	To       string
+	Body     string
+	Template *Template
 }
 
 // ISender sends messages through one provider on one channel.

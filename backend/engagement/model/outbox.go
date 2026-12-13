@@ -13,15 +13,19 @@ import (
 const (
 	EventTransactionCreated = "transaction.created"
 	EventStockLow           = "stock.low"
+	EventTierReached        = "tier.reached"
 )
 
 // OutboxEvent is an event waiting to become a message. Fields are filled from its payload by type.
 type OutboxEvent struct {
 	ID              uuid.UUID
 	EventType       string
+	TransactionID   uuid.UUID  `json:"transaction_id"`
 	CustomerID      *uuid.UUID `json:"customer_id"`
 	TotalAmountKobo int64      `json:"total_amount_kobo"`
 	PointsAwarded   int64      `json:"points_awarded"`
+	BalanceAfter    *int64     `json:"balance_after"`
+	Tier            string     `json:"tier"`
 	ProductID       int64      `json:"product_id"`
 	Quantity        int64      `json:"quantity"`
 	ReorderPoint    int64      `json:"reorder_point"`
@@ -38,7 +42,7 @@ func ClaimOutboxEvents(ctx context.Context, db db.DBTX, limit int) ([]OutboxEven
 		LIMIT       $1
 		FOR UPDATE SKIP LOCKED`,
 		limit,
-		[]string{EventTransactionCreated, EventStockLow},
+		[]string{EventTransactionCreated, EventStockLow, EventTierReached},
 	)
 	if err != nil {
 		return nil, err
@@ -98,4 +102,75 @@ func (ev *OutboxEvent) GetProductLabel(ctx context.Context, db db.DBTX) (Product
 		ev.ProductID,
 	).Scan(&p.SKU, &p.Name, &p.UnitType)
 	return p, err
+}
+
+// ReceiptItem is one line on a receipt.
+type ReceiptItem struct {
+	Name            string
+	UnitType        string
+	QuantityOrGrams int64
+}
+
+// GetReceiptItems loads the lines of the event's sale, in the order they were rung up.
+func (ev *OutboxEvent) GetReceiptItems(ctx context.Context, db db.DBTX) ([]ReceiptItem, error) {
+	rows, err := db.Query(ctx, `
+		SELECT      p.name, p.unit_type, ti.quantity_or_grams
+		FROM        transaction_items ti
+		INNER JOIN  products p
+		    ON      p.id = ti.product_id
+		WHERE       ti.transaction_id = $1
+		ORDER BY    ti.id`,
+		ev.TransactionID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	items := []ReceiptItem{}
+	for rows.Next() {
+		var it ReceiptItem
+		if err := rows.Scan(&it.Name, &it.UnitType, &it.QuantityOrGrams); err != nil {
+			return nil, err
+		}
+		items = append(items, it)
+	}
+	return items, rows.Err()
+}
+
+// NeedsNameRequest reports whether a nameless customer is on their second visit or later
+// and has had no name request in the last 30 days.
+func NeedsNameRequest(ctx context.Context, db db.DBTX, customerID uuid.UUID) (bool, error) {
+	var needs bool
+	err := db.QueryRow(ctx, `
+		SELECT      c.full_name IS NULL
+		    AND     (SELECT COUNT(*) FROM transactions t WHERE t.customer_id = c.id) >= 2
+		    AND     NOT EXISTS (
+		                SELECT  1
+		                FROM    messages m
+		                WHERE   m.customer_id   = c.id
+		                    AND m.kind          = 'name_request'
+		                    AND m.created_at    > now() - interval '30 days'
+		            )
+		FROM        customers c
+		WHERE       c.id = $1`,
+		customerID,
+	).Scan(&needs)
+	return needs, err
+}
+
+// ClaimRewardThreshold records that the customer was told about passing the threshold.
+// It reports false when they already were, so each threshold is announced once.
+func ClaimRewardThreshold(ctx context.Context, db db.DBTX, customerID uuid.UUID, threshold int64) (bool, error) {
+	tag, err := db.Exec(ctx, `
+		INSERT INTO reward_notices (customer_id, threshold)
+		VALUES      ($1, $2)
+		ON CONFLICT DO NOTHING`,
+		customerID,
+		threshold,
+	)
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() == 1, nil
 }

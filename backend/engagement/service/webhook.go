@@ -44,7 +44,12 @@ func (svc *EngagementService) ReceiveMetaWebhook(c *gin.Context) {
 				if in.Type != "text" {
 					continue
 				}
-				msg := loyaltymodel.InboundMessage{ProviderMessageID: in.ID, Channel: model.ChannelWhatsApp, Text: in.Text.Body}
+				msg := loyaltymodel.InboundMessage{
+					ProviderMessageID: in.ID,
+					Channel:           model.ChannelWhatsApp,
+					Text:              in.Text.Body,
+					NameBonusPoints:   svc.nameBonus(),
+				}
 				if err := svc.findCustomer(c, in.From, &msg); err != nil {
 					return
 				}

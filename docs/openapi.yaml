@@ -796,8 +796,40 @@ paths:
         "404": { $ref: "#/components/responses/CodedError" }
         "409": { $ref: "#/components/responses/CodedError" }
 
+  /api/v1/reports/stock-value:
+    get:
+      summary: Current stock at average cost
+      security: [{ ownerKey: [] }]
+      parameters: [{ $ref: "#/components/parameters/ReportFormat" }]
+      responses:
+        "200": { description: "JSON with items and total_value_kobo, or CSV with a TOTAL row" }
+        "400": { $ref: "#/components/responses/CodedError" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/v1/reports/margin:
+    get:
+      summary: Sales, cost of goods and gross margin per item and category for a month
+      security: [{ ownerKey: [] }]
+      parameters: [{ $ref: "#/components/parameters/ReportMonth" }, { $ref: "#/components/parameters/ReportFormat" }]
+      responses:
+        "200": { description: "JSON with items and categories, or CSV with a level column" }
+        "400": { $ref: "#/components/responses/CodedError" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/v1/reports/losses:
+    get:
+      summary: Waste and count differences for a month, by reason, with cost value
+      security: [{ ownerKey: [] }]
+      parameters: [{ $ref: "#/components/parameters/ReportMonth" }, { $ref: "#/components/parameters/ReportFormat" }]
+      responses:
+        "200": { description: "JSON with items and by_reason_kobo, or CSV" }
+        "400": { $ref: "#/components/responses/CodedError" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
 components:
   parameters:
+    ReportMonth: { name: month, in: query, schema: { type: string, example: "2026-12" }, description: "Month in Lagos time; this month by default" }
+    ReportFormat: { name: format, in: query, schema: { type: string, enum: [json, csv], default: json } }
     CountID: { name: id, in: path, required: true, schema: { type: string, format: uuid } }
     OrderID: { name: id, in: path, required: true, schema: { type: string, format: uuid } }
 

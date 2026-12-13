@@ -1,6 +1,8 @@
 package middleware
 
 import (
+	"time"
+
 	"github.com/gin-gonic/gin"
 
 	"provisions-loyalty/loyalty/dto"
@@ -53,5 +55,28 @@ func ValidateProductPairsRequest(c *gin.Context) {
 	}
 
 	c.Set(ReqBodyProductPairs, req)
+	c.Next()
+}
+
+// lagos is West Africa Time, which has no daylight saving.
+var lagos = time.FixedZone("WAT", 3600)
+
+// ValidateReportRequest reads the month, this month by default, and the format, json by default.
+func ValidateReportRequest(c *gin.Context) {
+	req := dto.ReportRequest{}
+	if err := c.ShouldBindQuery(&req); err != nil {
+		abortValidation(c, "month must look like 2026-12 and format must be json or csv")
+		return
+	}
+	if req.Format == "" {
+		req.Format = dto.FormatJSON
+	}
+	if req.Month == "" {
+		req.Month = time.Now().In(lagos).Format("2006-01")
+	}
+	start, _ := time.ParseInLocation("2006-01", req.Month, lagos)
+	req.From, req.To = start, start.AddDate(0, 1, 0)
+
+	c.Set(ReqBodyReport, req)
 	c.Next()
 }

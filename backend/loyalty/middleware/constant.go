@@ -31,6 +31,7 @@ const (
 	ReqBodySetReorderSettings     = "set_reorder_settings"
 	ReqBodySuggestionID           = "suggestion_id"
 	ReqBodyProductPairs           = "product_pairs"
+	ReqBodyReport                 = "report"
 )
 
 const MaxSyncBodyBytes = 5 << 20

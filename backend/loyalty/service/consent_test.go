@@ -204,6 +204,39 @@ func (ts *TestSuiteData) TestReceiveInboundMessage() {
 		})
 	}
 
+	ts.Run("a name sent in reply to a name request is saved with one bonus", func() {
+		local := ts.newCustomerWithPoints(0)
+		_, err := testPool.Exec(context.Background(), `
+			WITH ev AS (
+			    INSERT INTO outbox_events (event_type, aggregate_id, payload)
+			    VALUES      ('transaction.created', gen_random_uuid(), '{}')
+			    RETURNING   id
+			)
+			INSERT INTO messages (outbox_event_id, customer_id, kind, body, status)
+			SELECT      ev.id, c.id, 'name_request', 'Reply with your name', 'sent'
+			FROM        ev, customers c
+			WHERE       c.phone_number = $1`,
+			toE164(local),
+		)
+		ts.Require().NoError(err)
+
+		ts.Equal("name_saved", ts.inbound(local, "Sample Household", "whatsapp", newKey())["action"])
+		ts.Equal("ignored", ts.inbound(local, "Another Name", "whatsapp", newKey())["action"], "a second reply changes nothing")
+
+		summary := ts.balanceOf(local)
+		ts.Equal("Sample Household", summary["customer"].(map[string]interface{})["full_name"])
+		ts.EqualValues(50, summary["points_balance"])
+		ts.Equal(1, ts.countRows(`
+			SELECT      COUNT(*)
+			FROM        loyalty_ledger l
+			INNER JOIN  customers c
+			    ON      c.id = l.customer_id
+			WHERE       c.phone_number  = $1
+			    AND     l.reason        = 'milestone_bonus'`,
+			toE164(local),
+		))
+	})
+
 	ts.Run("only the keyword is stored, never the message text", func() {
 		local := ts.newCustomerWithPoints(0)
 		ts.inbound(local, "Please stop by my house", "sms", newKey())

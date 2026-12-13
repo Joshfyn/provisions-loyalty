@@ -13,8 +13,11 @@ import (
 
 // Message kinds.
 const (
-	KindReceipt  = "receipt"
-	KindStockLow = "stock_low"
+	KindReceipt     = "receipt"
+	KindStockLow    = "stock_low"
+	KindNameRequest = "name_request"
+	KindReward      = "reward"
+	KindTierReached = "tier_reached"
 )
 
 // Channels.
@@ -36,8 +39,11 @@ type Message struct {
 	CustomerID    *uuid.UUID
 	ToOwner       bool
 	Kind          string
-	Body          string
-	Attempts      int
+	// Body is the plain text, used for SMS and the console. WhatsApp sends the template.
+	Body           string
+	TemplateName   *string
+	TemplateParams []string
+	Attempts       int
 }
 
 // Recipient is where a message can go. The phone number is only used to send, never logged.
@@ -50,14 +56,16 @@ type Recipient struct {
 // CreateMessage queues the message. A second message for the same event is ignored.
 func (m *Message) CreateMessage(ctx context.Context, db db.DBTX) error {
 	_, err := db.Exec(ctx, `
-		INSERT INTO messages (outbox_event_id, customer_id, to_owner, kind, body)
-		VALUES      ($1, $2, $3, $4, $5)
-		ON CONFLICT (outbox_event_id) DO NOTHING`,
+		INSERT INTO messages (outbox_event_id, customer_id, to_owner, kind, body, template_name, template_params)
+		VALUES      ($1, $2, $3, $4, $5, $6, $7)
+		ON CONFLICT (outbox_event_id, kind) DO NOTHING`,
 		m.OutboxEventID,
 		m.CustomerID,
 		m.ToOwner,
 		m.Kind,
 		m.Body,
+		m.TemplateName,
+		m.TemplateParams,
 	)
 	return err
 }
@@ -79,7 +87,8 @@ func ClaimDueMessages(ctx context.Context, db db.DBTX, limit int, lease time.Dur
 		                FOR UPDATE SKIP LOCKED
 		            ) due
 		WHERE       m.id = due.id
-		RETURNING   m.id, m.outbox_event_id, m.customer_id, m.to_owner, m.kind, m.body, m.attempts`,
+		RETURNING   m.id, m.outbox_event_id, m.customer_id, m.to_owner, m.kind, m.body,
+		            m.template_name, m.template_params, m.attempts`,
 		limit,
 		lease.Seconds(),
 	)
@@ -91,7 +100,9 @@ func ClaimDueMessages(ctx context.Context, db db.DBTX, limit int, lease time.Dur
 	messages := []Message{}
 	for rows.Next() {
 		var m Message
-		if err := rows.Scan(&m.ID, &m.OutboxEventID, &m.CustomerID, &m.ToOwner, &m.Kind, &m.Body, &m.Attempts); err != nil {
+		err := rows.Scan(&m.ID, &m.OutboxEventID, &m.CustomerID, &m.ToOwner, &m.Kind, &m.Body,
+			&m.TemplateName, &m.TemplateParams, &m.Attempts)
+		if err != nil {
 			return nil, err
 		}
 		messages = append(messages, m)

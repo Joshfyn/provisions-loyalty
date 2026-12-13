@@ -19,6 +19,7 @@ const (
 	DefaultMaxAttempts = 5
 	DefaultRetryBase   = 30 * time.Second
 	DefaultLease       = 2 * time.Minute
+	DefaultRewardEvery = 500
 	maxRetryWait       = time.Hour
 )
 
@@ -35,6 +36,10 @@ type EngagementService struct {
 
 	// OwnerPhone gets stock alerts, in E.164. Empty means no alerts are sent.
 	OwnerPhone string
+	// RewardEveryPoints sends a message each time a balance passes a multiple of it. Zero turns rewards off.
+	RewardEveryPoints int64
+	// NameBonusPoints are given once for answering a name request.
+	NameBonusPoints int64
 
 	MetaAppSecret   string
 	MetaVerifyToken string

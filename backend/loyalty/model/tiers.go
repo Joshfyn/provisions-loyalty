@@ -44,6 +44,7 @@ func ParseBulkTiers(value string) ([]BulkTier, error) {
 }
 
 // AssignBulkTiers gives each commercial customer the highest tier their 30-day spend reaches, and clears it for everyone else.
+// A move to a higher tier queues one tier.reached event.
 func AssignBulkTiers(ctx context.Context, db db.DBTX, tiers []BulkTier) error {
 	names := make([]string, len(tiers))
 	mins := make([]int64, len(tiers))
@@ -51,16 +52,37 @@ func AssignBulkTiers(ctx context.Context, db db.DBTX, tiers []BulkTier) error {
 		names[i], mins[i] = t.Name, t.MinSpendKobo
 	}
 	_, err := db.Exec(ctx, `
-		UPDATE      customer_stats s
-		SET         bulk_tier = CASE WHEN c.segment = 'commercial' THEN (
-		                SELECT      t.name
-		                FROM        unnest($1::text[], $2::bigint[]) AS t (name, min_spend)
-		                WHERE       s.spend_30d_kobo >= t.min_spend
-		                ORDER BY    t.min_spend DESC
-		                LIMIT       1
-		            ) END
-		FROM        customers c
-		WHERE       c.id = s.customer_id`,
+		WITH tiers AS (
+		    SELECT      name, min_spend, rank
+		    FROM        unnest($1::text[], $2::bigint[]) WITH ORDINALITY AS t (name, min_spend, rank)
+		), wanted AS (
+		    SELECT      s.customer_id, s.bulk_tier AS old_tier,
+		                CASE WHEN c.segment = 'commercial' THEN (
+		                    SELECT      t.name
+		                    FROM        tiers t
+		                    WHERE       s.spend_30d_kobo >= t.min_spend
+		                    ORDER BY    t.min_spend DESC
+		                    LIMIT       1
+		                ) END AS new_tier
+		    FROM        customer_stats s
+		    INNER JOIN  customers c
+		        ON      c.id = s.customer_id
+		), changed AS (
+		    UPDATE      customer_stats s
+		    SET         bulk_tier   = w.new_tier
+		    FROM        wanted w
+		    WHERE       w.customer_id   = s.customer_id
+		        AND     w.new_tier      IS DISTINCT FROM s.bulk_tier
+		    RETURNING   w.customer_id, w.old_tier, w.new_tier
+		)
+		INSERT INTO outbox_events (event_type, aggregate_id, payload)
+		SELECT      'tier.reached', gen_random_uuid(), jsonb_build_object('customer_id', ch.customer_id, 'tier', ch.new_tier)
+		FROM        changed ch
+		INNER JOIN  tiers nt
+		    ON      nt.name = ch.new_tier
+		LEFT JOIN   tiers ot
+		    ON      ot.name = ch.old_tier
+		WHERE       COALESCE(ot.rank, 0) < nt.rank`,
 		names,
 		mins,
 	)

@@ -17,6 +17,6 @@ Work found while building that is not part of the current ticket.
 
 - [ ] `backend/lib/webhook/signature.go`: the Termii signature scheme (HMAC-SHA512 in `X-Termii-Signature`) is not confirmed from Termii's docs; check it in the Termii dashboard before going live.
 - [ ] `backend/lib/sender/termii.go`: the send request follows Termii's `/api/sms/send` as commonly documented; check it with a real key.
-- [ ] `backend/lib/sender/whatsapp.go`: sends free text, which WhatsApp only allows within 24 hours of the customer's last message. PL-16 switches receipts to approved templates.
+- [x] `backend/lib/sender/whatsapp.go`: messages now use approved templates (PL-16). Register them with Meta as listed in `docs/API.md`.
 - [ ] `backend/engagement/service/webhook.go`: STOP replies by SMS are not received yet; Termii inbound messages need their own webhook.
 - [ ] `backend/engagement/service/worker.go`: if a copy stops after a provider accepted a message but before saving it, the message can be sent again when its lease ends. Neither provider takes an idempotency key to stop this.

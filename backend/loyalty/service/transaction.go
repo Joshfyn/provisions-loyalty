@@ -199,12 +199,22 @@ func (svc *LoyaltyService) syncTransaction(ctx context.Context, raw json.RawMess
 			}
 		}
 
+		var balanceAfter *int64
+		if txn.CustomerID != nil {
+			balance, err := model.PointsBalance(ctx, tx, *txn.CustomerID)
+			if err != nil {
+				return fmt.Errorf("get points balance failed: %w", err)
+			}
+			balanceAfter = &balance
+		}
+
 		// queued in the same transaction, so a rolled-back sale leaves no event
 		err = model.QueueTransactionCreated(ctx, tx, model.TransactionCreatedPayload{
 			TransactionID:   txn.ID,
 			CustomerID:      txn.CustomerID,
 			TotalAmountKobo: serverTotal,
 			PointsAwarded:   pointsAwarded,
+			BalanceAfter:    balanceAfter,
 		})
 		if err != nil {
 			return fmt.Errorf("queue outbox event failed: %w", err)

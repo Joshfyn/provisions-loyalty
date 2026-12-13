@@ -10,7 +10,6 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"provisions-loyalty/engagement/model"
-	"provisions-loyalty/lib/money"
 	"provisions-loyalty/lib/pricing"
 	"provisions-loyalty/lib/ratelimit"
 	"provisions-loyalty/lib/sender"
@@ -82,30 +81,94 @@ func (svc *EngagementService) queueMessages(ctx context.Context) (int, error) {
 }
 
 func (svc *EngagementService) queueMessage(ctx context.Context, tx pgx.Tx, ev model.OutboxEvent) error {
-	if ev.EventType == model.EventStockLow {
-		if err := svc.queueStockAlert(ctx, tx, ev); err != nil {
-			return err
-		}
-		return ev.MarkProcessed(ctx, tx)
+	var err error
+	switch ev.EventType {
+	case model.EventStockLow:
+		err = svc.queueStockAlert(ctx, tx, ev)
+	case model.EventTransactionCreated, model.EventTierReached:
+		err = svc.queueCustomerMessages(ctx, tx, ev)
 	}
-	if ev.CustomerID != nil {
-		agreed, err := model.HasAnyConsent(ctx, tx, *ev.CustomerID)
-		if err != nil {
-			return err
-		}
-		if agreed {
-			msg := model.Message{
-				OutboxEventID: ev.ID,
-				CustomerID:    ev.CustomerID,
-				Kind:          model.KindReceipt,
-				Body:          receiptText(ev),
-			}
-			if err := msg.CreateMessage(ctx, tx); err != nil {
-				return err
-			}
-		}
+	if err != nil {
+		return err
 	}
 	return ev.MarkProcessed(ctx, tx)
+}
+
+// queueCustomerMessages makes the messages for a customer who agreed to them: a receipt, a reward when the
+// sale passes a points threshold, and a name request when one is due; or a tier message.
+func (svc *EngagementService) queueCustomerMessages(ctx context.Context, tx pgx.Tx, ev model.OutboxEvent) error {
+	if ev.CustomerID == nil {
+		return nil
+	}
+	if agreed, err := model.HasAnyConsent(ctx, tx, *ev.CustomerID); err != nil || !agreed {
+		return err
+	}
+
+	var msgs []model.Message
+	if ev.EventType == model.EventTierReached {
+		msgs = append(msgs, tierMessage(ev))
+	} else {
+		var err error
+		if msgs, err = svc.saleMessages(ctx, tx, ev); err != nil {
+			return err
+		}
+	}
+	for i := range msgs {
+		if err := msgs[i].CreateMessage(ctx, tx); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (svc *EngagementService) saleMessages(ctx context.Context, tx pgx.Tx, ev model.OutboxEvent) ([]model.Message, error) {
+	items, err := ev.GetReceiptItems(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	var balance int64
+	if ev.BalanceAfter != nil {
+		balance = *ev.BalanceAfter
+	}
+	msgs := []model.Message{receiptMessage(ev, items, balance)}
+
+	if threshold := svc.passedThreshold(balance-ev.PointsAwarded, balance); threshold > 0 {
+		isNew, err := model.ClaimRewardThreshold(ctx, tx, *ev.CustomerID, threshold)
+		if err != nil {
+			return nil, err
+		}
+		if isNew {
+			msgs = append(msgs, rewardMessage(ev, threshold, balance))
+		}
+	}
+
+	needsName, err := model.NeedsNameRequest(ctx, tx, *ev.CustomerID)
+	if err != nil {
+		return nil, err
+	}
+	if needsName {
+		msgs = append(msgs, nameRequestMessage(ev, svc.nameBonus()))
+	}
+	return msgs, nil
+}
+
+// passedThreshold returns the highest multiple of RewardEveryPoints passed going from before to after, or 0.
+func (svc *EngagementService) passedThreshold(before, after int64) int64 {
+	every := svc.RewardEveryPoints
+	if every <= 0 || after <= before || before < 0 {
+		return 0
+	}
+	if after/every > before/every {
+		return after / every * every
+	}
+	return 0
+}
+
+func (svc *EngagementService) nameBonus() int64 {
+	if svc.NameBonusPoints <= 0 {
+		return loyaltymodel.DefaultNameBonusPoints
+	}
+	return svc.NameBonusPoints
 }
 
 // queueStockAlert makes the owner's low-stock message with the suggested order. With no owner number set, it makes none.
@@ -121,42 +184,33 @@ func (svc *EngagementService) queueStockAlert(ctx context.Context, tx pgx.Tx, ev
 	if err != nil {
 		return err
 	}
-	msg := model.Message{
-		OutboxEventID: ev.ID,
-		ToOwner:       true,
-		Kind:          model.KindStockLow,
-		Body:          stockAlertText(product, ev, suggestion),
-	}
+	text, params := stockAlertText(product, ev, suggestion)
+	msg := message(ev, model.KindStockLow, TemplateStockLow, text, params...)
+	msg.CustomerID, msg.ToOwner = nil, true
 	return msg.CreateMessage(ctx, tx)
 }
 
-// stockAlertText names the item, its stock against the reorder point, and what to order.
-func stockAlertText(product model.ProductLabel, ev model.OutboxEvent, suggestion *loyaltymodel.ReorderSuggestion) string {
+// stockAlertText names the item, its stock against the reorder point, and what to order,
+// as plain text and as template values.
+func stockAlertText(product model.ProductLabel, ev model.OutboxEvent, suggestion *loyaltymodel.ReorderSuggestion) (string, []string) {
 	amount := func(q int64) string {
 		if product.UnitType == string(pricing.UnitTypeWeightGrams) {
 			return weight.FormatKg(q)
 		}
 		return fmt.Sprintf("%d items", q)
 	}
-	text := fmt.Sprintf("Low stock: %s (%s) is at %s, below the reorder point of %s.",
-		product.Name, product.SKU, amount(ev.Quantity), amount(ev.ReorderPoint))
-	if suggestion == nil {
-		return text
+	item := fmt.Sprintf("%s (%s)", product.Name, product.SKU)
+	text := fmt.Sprintf("Low stock: %s is at %s, below the reorder point of %s.", item, amount(ev.Quantity), amount(ev.ReorderPoint))
+	order := "No order is suggested."
+	if suggestion != nil {
+		unit := "items"
+		if suggestion.PackName != nil {
+			unit = *suggestion.PackName
+		}
+		order = fmt.Sprintf("Suggested order: %d x %s from %s.", suggestion.Packs, unit, suggestion.Supplier)
+		text += " " + order
 	}
-	unit := "items"
-	if suggestion.PackName != nil {
-		unit = *suggestion.PackName
-	}
-	return text + fmt.Sprintf(" Suggested order: %d x %s from %s.", suggestion.Packs, unit, suggestion.Supplier)
-}
-
-// receiptText is the plain receipt until PL-16 adds templates.
-func receiptText(ev model.OutboxEvent) string {
-	text := "Thank you for shopping with us. Total: " + money.FormatNaira(ev.TotalAmountKobo) + "."
-	if ev.PointsAwarded > 0 {
-		text += fmt.Sprintf(" You earned %d points.", ev.PointsAwarded)
-	}
-	return text + " Reply STOP to stop messages."
+	return text, []string{item, amount(ev.Quantity), amount(ev.ReorderPoint), order}
 }
 
 type route struct {
@@ -190,7 +244,11 @@ func (svc *EngagementService) deliver(ctx context.Context, msg *model.Message) e
 
 	var failures []string
 	for _, rt := range routes {
-		providerID, err := svc.send(ctx, rt, sender.Message{ID: msg.ID.String(), To: rcpt.PhoneNumber, Body: msg.Body})
+		out := sender.Message{ID: msg.ID.String(), To: rcpt.PhoneNumber, Body: msg.Body}
+		if msg.TemplateName != nil && rt.channel == model.ChannelWhatsApp {
+			out.Template = &sender.Template{Name: *msg.TemplateName, Params: msg.TemplateParams}
+		}
+		providerID, err := svc.send(ctx, rt, out)
 		var capped *cappedError
 		if errors.As(err, &capped) {
 			return msg.Defer(ctx, svc.DB, time.Now().Add(capped.wait))

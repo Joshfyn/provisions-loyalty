@@ -23,13 +23,59 @@ func NewWhatsApp(token, phoneNumberID string, opts ...Option) ISender {
 	return &whatsApp{cfg: newConfig(MetaGraphURL, opts), token: token, phoneNumberID: phoneNumberID}
 }
 
+// templateLanguage is the language the templates are approved in.
+const templateLanguage = "en"
+
 type whatsAppRequest struct {
-	MessagingProduct string `json:"messaging_product"`
-	To               string `json:"to"`
-	Type             string `json:"type"`
-	Text             struct {
-		Body string `json:"body"`
-	} `json:"text"`
+	MessagingProduct string            `json:"messaging_product"`
+	To               string            `json:"to"`
+	Type             string            `json:"type"`
+	Text             *whatsAppText     `json:"text,omitempty"`
+	Template         *whatsAppTemplate `json:"template,omitempty"`
+}
+
+type whatsAppText struct {
+	Body string `json:"body"`
+}
+
+type whatsAppTemplate struct {
+	Name     string `json:"name"`
+	Language struct {
+		Code string `json:"code"`
+	} `json:"language"`
+	Components []whatsAppComponent `json:"components,omitempty"`
+}
+
+type whatsAppComponent struct {
+	Type       string              `json:"type"`
+	Parameters []whatsAppParameter `json:"parameters"`
+}
+
+type whatsAppParameter struct {
+	Type string `json:"type"`
+	Text string `json:"text"`
+}
+
+// newWhatsAppRequest sends the template when there is one, and plain text otherwise.
+func newWhatsAppRequest(msg Message) whatsAppRequest {
+	req := whatsAppRequest{MessagingProduct: "whatsapp", To: digitsOnly(msg.To)}
+	if msg.Template == nil {
+		req.Type = "text"
+		req.Text = &whatsAppText{Body: msg.Body}
+		return req
+	}
+	tpl := &whatsAppTemplate{Name: msg.Template.Name}
+	tpl.Language.Code = templateLanguage
+	if len(msg.Template.Params) > 0 {
+		body := whatsAppComponent{Type: "body"}
+		for _, p := range msg.Template.Params {
+			body.Parameters = append(body.Parameters, whatsAppParameter{Type: "text", Text: p})
+		}
+		tpl.Components = []whatsAppComponent{body}
+	}
+	req.Type = "template"
+	req.Template = tpl
+	return req
 }
 
 type whatsAppResponse struct {
@@ -41,11 +87,9 @@ type whatsAppResponse struct {
 	} `json:"error"`
 }
 
-// Send posts a text message.
+// Send posts a template message, or a text message when no template is set.
 func (wa *whatsApp) Send(ctx context.Context, msg Message) (string, error) {
-	body := whatsAppRequest{MessagingProduct: "whatsapp", To: digitsOnly(msg.To), Type: "text"}
-	body.Text.Body = msg.Body
-	payload, err := json.Marshal(body)
+	payload, err := json.Marshal(newWhatsAppRequest(msg))
 	if err != nil {
 		return "", err
 	}
