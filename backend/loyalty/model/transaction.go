@@ -38,10 +38,12 @@ type Transaction struct {
 }
 
 type TransactionItem struct {
-	ProductID       int64
-	QuantityOrGrams int64
-	UnitPriceKobo   int64
-	LineTotalKobo   int64
+	ProductID          int64
+	QuantityOrGrams    int64
+	UnitPriceKobo      int64
+	LineTotalKobo      int64
+	CataloguePriceKobo *int64
+	PriceMismatch      bool
 }
 
 type LoyaltyEntry struct {
@@ -74,17 +76,22 @@ func (t *Transaction) CreateTransactionItems(ctx context.Context, db db.DBTX, it
 	quantities := make([]int64, len(items))
 	unitPrices := make([]int64, len(items))
 	lineTotals := make([]int64, len(items))
+	cataloguePrices := make([]*int64, len(items))
+	mismatches := make([]bool, len(items))
 	for i, item := range items {
 		productIDs[i] = item.ProductID
 		quantities[i] = item.QuantityOrGrams
 		unitPrices[i] = item.UnitPriceKobo
 		lineTotals[i] = item.LineTotalKobo
+		cataloguePrices[i] = item.CataloguePriceKobo
+		mismatches[i] = item.PriceMismatch
 	}
 
 	_, err := db.Exec(ctx, `
-		INSERT INTO transaction_items (transaction_id, product_id, quantity_or_grams, unit_price_kobo, line_total_kobo)
-		SELECT $1, * FROM UNNEST($2::bigint[], $3::int[], $4::bigint[], $5::bigint[])`,
-		t.ID, productIDs, quantities, unitPrices, lineTotals,
+		INSERT INTO transaction_items
+			(transaction_id, product_id, quantity_or_grams, unit_price_kobo, line_total_kobo, catalogue_price_kobo, price_mismatch)
+		SELECT $1, * FROM UNNEST($2::bigint[], $3::int[], $4::bigint[], $5::bigint[], $6::bigint[], $7::bool[])`,
+		t.ID, productIDs, quantities, unitPrices, lineTotals, cataloguePrices, mismatches,
 	)
 	return err
 }

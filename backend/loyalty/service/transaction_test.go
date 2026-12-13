@@ -165,6 +165,19 @@ func TestSyncTransactions(t *testing.T) {
 		}
 	})
 
+	t.Run("till price different from the catalogue is saved and flagged", func(t *testing.T) {
+		_, body := syncSales(t, newSale("", 600_000, line{SKU: testWeightSKU, QuantityOrGrams: 1500, UnitPriceKobo: 400_000}))
+		r := result(t, body, 0)
+		warnings, _ := r["warnings"].([]any)
+		if r["status"] != "created" || len(warnings) != 1 || warnings[0].(map[string]any)["code"] != "PRICE_MISMATCH" {
+			t.Fatalf("unexpected result %v", r)
+		}
+		id := r["transaction"].(map[string]any)["id"]
+		if n := countRows(t, "SELECT COUNT(*) FROM transaction_items WHERE transaction_id = $1 AND price_mismatch AND catalogue_price_kobo = 450000", id); n != 1 {
+			t.Fatalf("flagged lines = %d, want 1", n)
+		}
+	})
+
 	t.Run("malformed envelope is 400", func(t *testing.T) {
 		if status, _ := doJSON(t, http.MethodPost, "/api/v1/transactions/sync", map[string]any{"foo": 1}); status != http.StatusBadRequest {
 			t.Fatalf("status = %d, want 400", status)

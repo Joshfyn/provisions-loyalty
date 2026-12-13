@@ -14,5 +14,14 @@ func NewLoyaltyRouter(svc *LoyaltyService) *gin.Engine {
 	r.GET("/api/v1/customers/:phone/summary", middleware.ValidateCustomerSummaryRequest, svc.GetCustomerSummary)
 	r.POST("/api/v1/transactions/sync", middleware.ValidateSyncTransactionsRequest, svc.SyncTransactions)
 
+	r.GET("/api/v1/products/:sku", svc.GetProduct)
+	r.GET("/api/v1/lookup", middleware.ValidateLookupRequest, svc.LookupProduct)
+	r.GET("/api/v1/categories", svc.GetCategories)
+
+	owner := r.Group("/api/v1", middleware.RequireOwnerKey)
+	owner.POST("/products", middleware.ValidateCreateProductRequest, svc.CreateProduct)
+	owner.PATCH("/products/:sku", middleware.ValidateUpdateProductRequest, svc.UpdateProduct)
+	owner.POST("/categories", middleware.ValidateCreateCategoryRequest, svc.CreateCategory)
+
 	return r
 }

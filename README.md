@@ -39,6 +39,8 @@ sed -i.bak '/=/s/^/export /' env.sh && rm env.sh.bak
 source env.sh
 ```
 
+`OWNER_API_KEY` is the key the owner sends as `X-OWNER-KEY` to add or change products. Set your own value. Until it is set, those routes answer 503.
+
 ## 4. Run the loyalty service
 
 ```bash
@@ -51,6 +53,15 @@ The API runs on `http://localhost:8080`.
 ```bash
 curl -s localhost:8080/health
 ```
+
+## Import your item list
+
+```bash
+cd backend
+go run ./import-products -file items.csv
+```
+
+The CSV columns are `sku,name,category,unit_type,unit_price_kobo,plu,barcodes`, with several barcodes separated by `|`. If any row is bad, nothing is imported and every bad row is listed with its line number.
 
 ## 5. Run the tests
 

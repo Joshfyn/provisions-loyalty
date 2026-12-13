@@ -85,3 +85,27 @@ curl -s localhost:8080/api/v1/customers/08012345601/summary
 ```
 
 Returns `customer`, `total_spend_kobo`, `points_balance`, `transaction_count`, `line_items_count`, `last_purchase_at` and up to five `top_items` by spend. `404` if the customer doesn't exist.
+
+## Products
+
+Reading is open. Creating and changing products and categories needs the owner key in the `X-OWNER-KEY` header. Those routes answer 401 with a wrong key, and 503 until `OWNER_API_KEY` is set on the server.
+
+- `GET /api/v1/products/:sku` returns the product with its category, PLU, barcodes and pack sizes.
+- `GET /api/v1/lookup?barcode=...` or `?plu=...` finds a product. A barcode linked to a pack size also returns that `pack_size`.
+- `POST /api/v1/products` (owner) creates a product:
+
+```json
+{
+  "sku": "OIL-KINGS-5L", "name": "Kings Vegetable Oil 5L", "category": "oils",
+  "unit_type": "unit", "unit_price_kobo": 1350000,
+  "pack_sizes": [{ "name": "case of 4", "quantity_or_grams": 4 }],
+  "barcodes": [{ "code": "2000000000084" }, { "code": "12000000000081", "pack_name": "case of 4" }]
+}
+```
+
+- `PATCH /api/v1/products/:sku` (owner) changes any of `name`, `category`, `unit_price_kobo`, `plu`, `is_active`. Send `"clear_plu": true` to remove the PLU. Sending `pack_sizes` or `barcodes` replaces the whole list, so leaving one out removes it.
+- `GET /api/v1/categories` lists categories. `POST /api/v1/categories` (owner) adds one with an optional `parent_id`.
+
+Barcodes must have a valid check digit. They are stored as 14 digits, so a code and the same code with a leading zero are one barcode, and one barcode belongs to one product only (409 otherwise). For weighed items, `quantity_or_grams` on a pack size is grams, so a 10 kg carton is 10000.
+
+Every price change is kept in `product_prices`. When a synced sale line's till price differs from the catalogue price at `occurred_at`, the sale is still saved at the till price, the line is marked `price_mismatch`, and the result carries a `PRICE_MISMATCH` warning.

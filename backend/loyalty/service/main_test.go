@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"provisions-loyalty/lib/barcode"
 	"provisions-loyalty/lib/db"
 	clog "provisions-loyalty/logger"
 
@@ -25,6 +26,7 @@ const (
 	testUnitPrice   = 190_000
 	testWeightSKU   = "TEST-WGT-CHICKEN"
 	testWeightPrice = 450_000
+	testOwnerKey    = "test-owner-key"
 )
 
 var (
@@ -39,15 +41,20 @@ func TestMain(m *testing.M) {
 		os.Exit(m.Run())
 	}
 
+	os.Setenv("OWNER_API_KEY", testOwnerKey)
 	testPool = db.MustConnect(databaseURL)
 	_, err := testPool.Exec(context.Background(), `
-		INSERT INTO products (sku, name, category, unit_type, unit_price_kobo, is_active)
-		VALUES ($1, $1, 'test', 'unit', $2, TRUE), ($3, $3, 'test', 'weight_grams', $4, TRUE),
-			('SEA-MAGGI-STAR', 'Maggi Star Seasoning Cubes (100 pcs)', 'seasoning', 'unit', 190000, TRUE),
-			('FRZ-CHK-SOFT', 'Soft Chicken (Whole)', 'poultry', 'weight_grams', 450000, TRUE)
-		ON CONFLICT (sku) DO UPDATE
-		SET unit_type = EXCLUDED.unit_type, unit_price_kobo = EXCLUDED.unit_price_kobo, is_active = TRUE`,
-		testUnitSKU, testUnitPrice, testWeightSKU, testWeightPrice)
+		INSERT INTO categories (name) VALUES ('test') ON CONFLICT (name) DO NOTHING;
+		INSERT INTO products (sku, name, category_id, unit_type, unit_price_kobo, is_active)
+		SELECT v.sku, v.sku, c.id, v.unit_type::product_unit_type, v.price, TRUE
+		FROM (VALUES
+			('TEST-UNIT-SEASONING', 'unit', 190000),
+			('TEST-WGT-CHICKEN', 'weight_grams', 450000),
+			('SEA-MAGGI-STAR', 'unit', 190000),
+			('FRZ-CHK-SOFT', 'weight_grams', 450000)
+		) AS v (sku, unit_type, price)
+		CROSS JOIN categories c WHERE c.name = 'test'
+		ON CONFLICT (sku) DO UPDATE SET unit_price_kobo = EXCLUDED.unit_price_kobo, is_active = TRUE`)
 	if err != nil {
 		fmt.Println("failed to seed test products:", err)
 		os.Exit(1)
@@ -77,11 +84,35 @@ func randomLocalPhone() string {
 	return fmt.Sprintf("08012%06d", rand.IntN(1_000_000))
 }
 
+func randomSKU() string {
+	return fmt.Sprintf("TEST-%06d", rand.IntN(1_000_000))
+}
+
+func randomPLU() string {
+	return fmt.Sprintf("%05d", rand.IntN(100_000))
+}
+
+// randomGTIN returns a valid EAN-13 in the GS1 in-store range, which no real product uses.
+func randomGTIN() string {
+	body := fmt.Sprintf("29%010d", rand.IntN(10_000_000_000))
+	return body + string('0'+barcode.CheckDigit(body))
+}
+
 func toE164(local string) string {
 	return "+234" + local[1:]
 }
 
 func doJSON(t *testing.T, method, path string, body any) (int, map[string]any) {
+	t.Helper()
+	return doJSONWith(t, method, path, body, nil)
+}
+
+func ownerJSON(t *testing.T, method, path string, body any) (int, map[string]any) {
+	t.Helper()
+	return doJSONWith(t, method, path, body, map[string]string{"X-OWNER-KEY": testOwnerKey})
+}
+
+func doJSONWith(t *testing.T, method, path string, body any, headers map[string]string) (int, map[string]any) {
 	t.Helper()
 	var payload []byte
 	if body != nil {
@@ -93,6 +124,9 @@ func doJSON(t *testing.T, method, path string, body any) (int, map[string]any) {
 
 	req := httptest.NewRequest(method, path, bytes.NewReader(payload))
 	req.Header.Set("Content-Type", "application/json")
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
 	rec := httptest.NewRecorder()
 	testRouter.ServeHTTP(rec, req)
 

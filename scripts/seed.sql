@@ -1,18 +1,53 @@
 BEGIN;
 
-INSERT INTO products (sku, name, category, unit_type, unit_price_kobo, is_active) VALUES
-  ('FRZ-CHK-HLAP',   'Hard Chicken Lap',                     'poultry',   'weight_grams',   520000, TRUE),
-  ('FRZ-CHK-SOFT',   'Soft Chicken (Whole)',                 'poultry',   'weight_grams',   450000, TRUE),
-  ('FRZ-CHK-GIZZ',   'Chicken Gizzard',                      'poultry',   'weight_grams',   535000, TRUE),
-  ('FRZ-TKY-WING',   'Turkey Wings',                         'poultry',   'weight_grams',   785000, TRUE),
-  ('FRZ-FSH-TITUS',  'Titus Mackerel',                       'fish',      'weight_grams',   648500, TRUE),
-  ('FRZ-FSH-CROAK',  'Croaker Fish',                         'fish',      'weight_grams',   499500, TRUE),
-  ('FRZ-FSH-SHAWA',  'Shawa (Atlantic Herring)',             'fish',      'weight_grams',   398000, TRUE),
-  ('OIL-KINGS-5L',   'Kings Vegetable Oil 5L',               'oils',      'unit',          1350000, TRUE),
-  ('OIL-POWER-3L',   'Power Oil 3L',                         'oils',      'unit',           850000, TRUE),
-  ('SEA-MAGGI-STAR', 'Maggi Star Seasoning Cubes (100 pcs)', 'seasoning', 'unit',           190000, TRUE),
-  ('GRO-SEMO-1KG',   'Golden Penny Semovita 1kg',            'grocery',   'unit',           180000, TRUE),
-  ('GRO-RICE-5KG',   'Mama Gold Parboiled Rice 5kg',         'grocery',   'unit',           950000, TRUE);
+INSERT INTO categories (name) VALUES ('poultry'), ('fish'), ('oils'), ('seasoning'), ('grocery');
+
+INSERT INTO products (sku, name, category_id, unit_type, unit_price_kobo, plu, is_active)
+SELECT v.sku, v.name, c.id, v.unit_type::product_unit_type, v.price, v.plu, TRUE
+FROM (VALUES
+  ('FRZ-CHK-HLAP',   'Hard Chicken Lap',                     'poultry',   'weight_grams',  520000, '10001'),
+  ('FRZ-CHK-SOFT',   'Soft Chicken (Whole)',                 'poultry',   'weight_grams',  450000, '10002'),
+  ('FRZ-CHK-GIZZ',   'Chicken Gizzard',                      'poultry',   'weight_grams',  535000, '10003'),
+  ('FRZ-TKY-WING',   'Turkey Wings',                         'poultry',   'weight_grams',  785000, '10004'),
+  ('FRZ-FSH-TITUS',  'Titus Mackerel',                       'fish',      'weight_grams',  648500, '20001'),
+  ('FRZ-FSH-CROAK',  'Croaker Fish',                         'fish',      'weight_grams',  499500, '20002'),
+  ('FRZ-FSH-SHAWA',  'Shawa (Atlantic Herring)',             'fish',      'weight_grams',  398000, '20003'),
+  ('OIL-KINGS-5L',   'Kings Vegetable Oil 5L',               'oils',      'unit',         1350000, NULL),
+  ('OIL-POWER-3L',   'Power Oil 3L',                         'oils',      'unit',          850000, NULL),
+  ('SEA-MAGGI-STAR', 'Maggi Star Seasoning Cubes (100 pcs)', 'seasoning', 'unit',          190000, NULL),
+  ('GRO-SEMO-1KG',   'Golden Penny Semovita 1kg',            'grocery',   'unit',          180000, NULL),
+  ('GRO-RICE-5KG',   'Mama Gold Parboiled Rice 5kg',         'grocery',   'unit',          950000, NULL)
+) AS v (sku, name, category, unit_type, price, plu)
+JOIN categories c ON c.name = v.category;
+
+INSERT INTO pack_sizes (product_id, name, quantity_or_grams)
+SELECT p.id, v.name, v.qty
+FROM (VALUES
+  ('FRZ-CHK-HLAP',  '10 kg carton', 10000),
+  ('FRZ-CHK-SOFT',  '10 kg carton', 10000),
+  ('FRZ-TKY-WING',  '10 kg carton', 10000),
+  ('FRZ-FSH-TITUS', '20 kg carton', 20000),
+  ('FRZ-FSH-CROAK', '20 kg carton', 20000),
+  ('OIL-KINGS-5L',  'case of 4',    4),
+  ('OIL-POWER-3L',  'case of 6',    6),
+  ('GRO-SEMO-1KG',  'bale of 10',   10)
+) AS v (sku, name, qty)
+JOIN products p ON p.sku = v.sku;
+
+INSERT INTO product_barcodes (gtin, product_id, pack_size_id)
+SELECT lpad(v.code, 14, '0'), p.id, ps.id
+FROM (VALUES
+  ('OIL-KINGS-5L',   '2000000000084', NULL),
+  ('OIL-KINGS-5L',   '12000000000081', 'case of 4'),
+  ('OIL-POWER-3L',   '2000000000091', NULL),
+  ('OIL-POWER-3L',   '12000000000098', 'case of 6'),
+  ('SEA-MAGGI-STAR', '2000000000107', NULL),
+  ('GRO-SEMO-1KG',   '2000000000114', NULL),
+  ('GRO-SEMO-1KG',   '12000000000111', 'bale of 10'),
+  ('GRO-RICE-5KG',   '2000000000121', NULL)
+) AS v (sku, code, pack)
+JOIN products p ON p.sku = v.sku
+LEFT JOIN pack_sizes ps ON ps.product_id = p.id AND ps.name = v.pack;
 
 INSERT INTO customers (id, phone_number, full_name, segment, created_at) VALUES
   ('11111111-1111-4111-8111-111111111111', '+2348012345601', 'Sample Household 1', 'household',    now() - interval '120 days'),

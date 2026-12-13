@@ -24,6 +24,7 @@ const (
 	RejectTotalMismatch  = "TOTAL_MISMATCH"
 	RejectPricingFailure = "PRICING_ERROR"
 	FailInternal         = "INTERNAL_ERROR"
+	WarnPriceMismatch    = "PRICE_MISMATCH"
 )
 
 type SyncTransactionsRequest struct {
@@ -53,12 +54,20 @@ type SyncError struct {
 	Details any    `json:"details,omitempty"`
 }
 
+type SyncWarning struct {
+	Code               string `json:"code"`
+	SKU                string `json:"sku"`
+	TillPriceKobo      int64  `json:"till_price_kobo"`
+	CataloguePriceKobo int64  `json:"catalogue_price_kobo"`
+}
+
 type SyncResult struct {
 	IdempotencyKey *string            `json:"idempotency_key"`
 	Status         SyncStatus         `json:"status"`
 	Transaction    *model.Transaction `json:"transaction,omitempty"`
 	PointsAwarded  *int64             `json:"points_awarded,omitempty"`
 	Error          *SyncError         `json:"error,omitempty"`
+	Warnings       []SyncWarning      `json:"warnings,omitempty"`
 }
 
 type SyncSummary struct {

@@ -125,6 +125,27 @@ func (svc *LoyaltyService) syncTransaction(ctx context.Context, raw json.RawMess
 		serverTotal += lineTotal
 	}
 
+	productIDs := make([]int64, len(items))
+	for i, item := range items {
+		productIDs[i] = item.ProductID
+	}
+	cataloguePrices, err := model.CataloguePricesAt(ctx, svc.DB, productIDs, sale.OccurredAt)
+	if err != nil {
+		return dto.SyncResult{}, fmt.Errorf("get catalogue prices failed: %w", err)
+	}
+	var warnings []dto.SyncWarning
+	for i, item := range sale.Items {
+		price, ok := cataloguePrices[items[i].ProductID]
+		if !ok {
+			continue
+		}
+		items[i].CataloguePriceKobo = &price
+		if price != item.UnitPriceKobo {
+			items[i].PriceMismatch = true
+			warnings = append(warnings, dto.SyncWarning{Code: dto.WarnPriceMismatch, SKU: item.SKU, TillPriceKobo: item.UnitPriceKobo, CataloguePriceKobo: price})
+		}
+	}
+
 	if serverTotal != sale.TotalAmountKobo {
 		return rejected(key, dto.RejectTotalMismatch, "sum of line totals does not match total_amount_kobo", gin.H{
 			"client_total_kobo": sale.TotalAmountKobo,
@@ -183,7 +204,9 @@ func (svc *LoyaltyService) syncTransaction(ctx context.Context, raw json.RawMess
 		return dto.SyncResult{}, err
 	}
 
-	return accepted(dto.SyncStatusCreated, txn, pointsAwarded), nil
+	created := accepted(dto.SyncStatusCreated, txn, pointsAwarded)
+	created.Warnings = warnings
+	return created, nil
 }
 
 func (svc *LoyaltyService) duplicate(ctx context.Context, key uuid.UUID) (dto.SyncResult, error) {
