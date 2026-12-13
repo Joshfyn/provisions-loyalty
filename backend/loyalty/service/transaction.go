@@ -178,6 +178,9 @@ func (svc *LoyaltyService) syncTransaction(ctx context.Context, raw json.RawMess
 		if err := txn.CreateTransactionItems(ctx, tx, items); err != nil {
 			return fmt.Errorf("create transaction items failed: %w", err)
 		}
+		if err := model.CreateSaleMovements(ctx, tx, txn.ID); err != nil {
+			return fmt.Errorf("create stock movements failed: %w", err)
+		}
 
 		if txn.CustomerID == nil {
 			return nil

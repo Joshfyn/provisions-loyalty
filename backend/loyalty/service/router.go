@@ -17,6 +17,8 @@ func NewLoyaltyRouter(svc *LoyaltyService) *gin.Engine {
 	r.GET("/api/v1/products/:sku", svc.GetProduct)
 	r.GET("/api/v1/lookup", middleware.ValidateLookupRequest, svc.LookupProduct)
 	r.GET("/api/v1/categories", svc.GetCategories)
+	r.GET("/api/v1/inventory", middleware.ValidateListStockRequest, svc.ListStock)
+	r.GET("/api/v1/inventory/:sku", svc.GetStock)
 
 	owner := r.Group("/api/v1", middleware.RequireOwnerKey)
 	owner.POST("/products", middleware.ValidateCreateProductRequest, svc.CreateProduct)

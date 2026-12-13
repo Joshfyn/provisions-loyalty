@@ -93,8 +93,151 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
 
+
+  /api/v1/products:
+    post:
+      summary: Create a product (owner)
+      security: [{ ownerKey: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateProductRequest" }
+      responses:
+        "201": { description: Product created, content: { application/json: { schema: { $ref: "#/components/schemas/Product" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "500": { $ref: "#/components/responses/ServerError" }
+        "503": { $ref: "#/components/responses/OwnerKeyOff" }
+
+  /api/v1/products/{sku}:
+    parameters:
+      - { name: sku, in: path, required: true, schema: { type: string } }
+    get:
+      summary: Get a product with its barcodes and pack sizes
+      responses:
+        "200": { description: Product, content: { application/json: { schema: { $ref: "#/components/schemas/Product" } } } }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/ServerError" }
+    patch:
+      summary: Change a product (owner). Sent pack_sizes or barcodes replace the whole list.
+      security: [{ ownerKey: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateProductRequest" }
+      responses:
+        "200": { description: Product updated, content: { application/json: { schema: { $ref: "#/components/schemas/Product" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "500": { $ref: "#/components/responses/ServerError" }
+        "503": { $ref: "#/components/responses/OwnerKeyOff" }
+
+  /api/v1/lookup:
+    get:
+      summary: Find a product by barcode or PLU
+      parameters:
+        - { name: barcode, in: query, schema: { type: string }, description: "8, 12, 13 or 14 digits with a valid check digit" }
+        - { name: plu, in: query, schema: { type: string }, description: "4 or 5 digits" }
+      responses:
+        "200":
+          description: Product, plus the pack size when the barcode belongs to a pack
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [product, pack_size]
+                properties:
+                  product: { $ref: "#/components/schemas/Product" }
+                  pack_size: { allOf: [{ $ref: "#/components/schemas/PackSize" }], nullable: true }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/ServerError" }
+
+  /api/v1/categories:
+    get:
+      summary: List categories
+      responses:
+        "200":
+          description: Categories
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  categories: { type: array, items: { $ref: "#/components/schemas/Category" } }
+        "500": { $ref: "#/components/responses/ServerError" }
+    post:
+      summary: Create a category (owner)
+      security: [{ ownerKey: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, maxLength: 60 }
+                parent_id: { type: integer, format: int64, nullable: true }
+      responses:
+        "201": { description: Category created, content: { application/json: { schema: { $ref: "#/components/schemas/Category" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "500": { $ref: "#/components/responses/ServerError" }
+        "503": { $ref: "#/components/responses/OwnerKeyOff" }
+
+  /api/v1/inventory:
+    get:
+      summary: List stock on hand
+      parameters:
+        - { name: negative, in: query, schema: { type: boolean }, description: Only items sold below zero }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 100 } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+      responses:
+        "200":
+          description: Stock levels
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/StockLevel" } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "500": { $ref: "#/components/responses/ServerError" }
+
+  /api/v1/inventory/{sku}:
+    get:
+      summary: Stock on hand for one product
+      parameters:
+        - { name: sku, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Stock level, content: { application/json: { schema: { $ref: "#/components/schemas/StockLevel" } } } }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/ServerError" }
+
 components:
+  securitySchemes:
+    ownerKey: { type: apiKey, in: header, name: X-OWNER-KEY }
+
   responses:
+    Unauthorized:
+      description: Missing or wrong owner key
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+    NotFound:
+      description: Not found
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+    Conflict:
+      description: SKU, PLU, barcode or category already in use
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+    OwnerKeyOff:
+      description: OWNER_API_KEY is not set on the server
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
     BadRequest:
       description: Invalid request body or phone number
       content:
@@ -287,6 +430,17 @@ components:
         transaction: { $ref: "#/components/schemas/Transaction" }
         points_awarded: { type: integer, format: int64 }
         error: { $ref: "#/components/schemas/SyncError" }
+        warnings:
+          type: array
+          description: PRICE_MISMATCH when the till price differs from the catalogue price at the sale time. The sale is still saved.
+          items:
+            type: object
+            required: [code, sku, till_price_kobo, catalogue_price_kobo]
+            properties:
+              code: { type: string, enum: [PRICE_MISMATCH] }
+              sku: { type: string }
+              till_price_kobo: { type: integer, format: int64 }
+              catalogue_price_kobo: { type: integer, format: int64 }
 
     SyncResponse:
       type: object
@@ -304,3 +458,94 @@ components:
             duplicate: { type: integer }
             rejected: { type: integer }
             failed: { type: integer }
+
+    Category:
+      type: object
+      required: [id, name, parent_id]
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string }
+        parent_id: { type: integer, format: int64, nullable: true }
+
+    PackSize:
+      type: object
+      required: [id, name, quantity_or_grams]
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string }
+        quantity_or_grams: { type: integer, format: int64, description: Units for unit products, grams for weighed products }
+
+    Product:
+      type: object
+      required: [id, sku, name, category_id, category, unit_type, unit_price_kobo, plu, is_active, updated_at, barcodes, pack_sizes]
+      properties:
+        id: { type: integer, format: int64 }
+        sku: { type: string }
+        name: { type: string }
+        category_id: { type: integer, format: int64 }
+        category: { type: string }
+        unit_type: { type: string, enum: [unit, weight_grams] }
+        unit_price_kobo: { type: integer, format: int64, description: Per item, or per kilogram for weighed products }
+        plu: { type: string, nullable: true }
+        is_active: { type: boolean }
+        updated_at: { type: string, format: date-time }
+        barcodes:
+          type: array
+          items:
+            type: object
+            required: [gtin, pack_name]
+            properties:
+              gtin: { type: string, description: Barcode as 14 digits }
+              pack_name: { type: string, nullable: true }
+        pack_sizes: { type: array, items: { $ref: "#/components/schemas/PackSize" } }
+
+    BarcodeInput:
+      type: object
+      required: [code]
+      properties:
+        code: { type: string, description: "8, 12, 13 or 14 digits with a valid check digit" }
+        pack_name: { type: string, nullable: true }
+
+    PackSizeInput:
+      type: object
+      required: [name, quantity_or_grams]
+      properties:
+        name: { type: string, maxLength: 60 }
+        quantity_or_grams: { type: integer, format: int64, minimum: 1 }
+
+    CreateProductRequest:
+      type: object
+      required: [sku, name, category, unit_type]
+      properties:
+        sku: { type: string, maxLength: 64 }
+        name: { type: string, maxLength: 120 }
+        category: { type: string, maxLength: 60, description: Created if it doesn't exist }
+        unit_type: { type: string, enum: [unit, weight_grams] }
+        unit_price_kobo: { type: integer, format: int64, minimum: 0 }
+        plu: { type: string, nullable: true }
+        is_active: { type: boolean, default: true }
+        pack_sizes: { type: array, items: { $ref: "#/components/schemas/PackSizeInput" } }
+        barcodes: { type: array, items: { $ref: "#/components/schemas/BarcodeInput" } }
+
+    UpdateProductRequest:
+      type: object
+      properties:
+        name: { type: string, maxLength: 120 }
+        category: { type: string, maxLength: 60 }
+        unit_price_kobo: { type: integer, format: int64, minimum: 0 }
+        plu: { type: string }
+        clear_plu: { type: boolean }
+        is_active: { type: boolean }
+        pack_sizes: { type: array, items: { $ref: "#/components/schemas/PackSizeInput" } }
+        barcodes: { type: array, items: { $ref: "#/components/schemas/BarcodeInput" } }
+
+    StockLevel:
+      type: object
+      required: [sku, name, unit_type, quantity_on_hand, is_negative, updated_at]
+      properties:
+        sku: { type: string }
+        name: { type: string }
+        unit_type: { type: string, enum: [unit, weight_grams] }
+        quantity_on_hand: { type: integer, format: int64, description: Grams for weighed products, units for the rest }
+        is_negative: { type: boolean, description: True when more was sold than the system knew about }
+        updated_at: { type: string, format: date-time, nullable: true }

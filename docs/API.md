@@ -109,3 +109,12 @@ Reading is open. Creating and changing products and categories needs the owner k
 Barcodes must have a valid check digit. They are stored as 14 digits, so a code and the same code with a leading zero are one barcode, and one barcode belongs to one product only (409 otherwise). For weighed items, `quantity_or_grams` on a pack size is grams, so a 10 kg carton is 10000.
 
 Every price change is kept in `product_prices`. When a synced sale line's till price differs from the catalogue price at `occurred_at`, the sale is still saved at the till price, the line is marked `price_mismatch`, and the result carries a `PRICE_MISMATCH` warning.
+
+## Stock
+
+Every stock change is a row in `stock_movements` (sale, received, returned, wasted, counted, adjusted) that is never edited. Quantities are grams for weighed products and units for the rest. `stock_levels` always equals the sum of the movements.
+
+Each synced sale takes its lines out of stock in the same database transaction. A duplicate sale takes nothing. Offline sales are never refused, so stock can go below zero; such items show `is_negative: true`.
+
+- `GET /api/v1/inventory/:sku` returns `quantity_on_hand` and `is_negative`.
+- `GET /api/v1/inventory?negative=true&limit=100&offset=0` lists stock, optionally only items below zero.
