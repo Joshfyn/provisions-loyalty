@@ -88,17 +88,13 @@ func (cu *Customer) GetCustomerTotals(ctx context.Context, db db.DBTX) (Customer
 	var totals CustomerTotals
 	err := db.QueryRow(ctx, `
 		SELECT
-			COUNT(DISTINCT t.id)::int,
-			COUNT(DISTINCT ti.id)::int,
-			COALESCE(SUM(t.total_amount_kobo), 0)::bigint,
-			COALESCE(SUM(l.points_delta), 0)::bigint,
-			MAX(t.occurred_at)
+			(SELECT COUNT(*) FROM transactions t WHERE t.customer_id = c.id)::int,
+			(SELECT COUNT(*) FROM transaction_items ti JOIN transactions t ON t.id = ti.transaction_id WHERE t.customer_id = c.id)::int,
+			(SELECT COALESCE(SUM(t.total_amount_kobo), 0) FROM transactions t WHERE t.customer_id = c.id)::bigint,
+			(SELECT COALESCE(SUM(l.points_delta), 0) FROM loyalty_ledger l WHERE l.customer_id = c.id)::bigint,
+			(SELECT MAX(t.occurred_at) FROM transactions t WHERE t.customer_id = c.id)
 		FROM customers c
-		LEFT JOIN transactions t ON t.customer_id = c.id
-		LEFT JOIN transaction_items ti ON ti.transaction_id = t.id
-		LEFT JOIN loyalty_ledger l ON l.customer_id = c.id
-		WHERE c.id = $1
-		GROUP BY c.id`, cu.ID).Scan(
+		WHERE c.id = $1`, cu.ID).Scan(
 		&totals.TransactionCount,
 		&totals.LineItemsCount,
 		&totals.TotalSpendKobo,

@@ -22,6 +22,7 @@ JSON in and out. Errors look like `{"error": "message"}`.
 
 - `201 {"customer": {...}, "created": true}` for a new customer.
 - `200 {"customer": {...}, "created": false}` for an existing one.
+- Accepted formats: `0801 234 5601`, `08012345601`, `+2348012345601` and `2348012345601`. All are stored as `+2348012345601`.
 - `full_name` is optional. It fills a blank name and never overwrites one.
 - `400` for an invalid phone number.
 
@@ -61,15 +62,18 @@ A well-formed request always gets `200`, with one result per sale in order:
   "results": [
     { "idempotency_key": "...", "status": "created", "transaction": { ... }, "points_awarded": 105 },
     { "idempotency_key": "...", "status": "duplicate", "transaction": { ... }, "points_awarded": 105 },
-    { "idempotency_key": "...", "status": "rejected", "error": { "code": "TOTAL_MISMATCH", "message": "...", "details": { ... } } }
+    { "idempotency_key": "...", "status": "rejected", "error": { "code": "TOTAL_MISMATCH", "message": "...", "details": { ... } } },
+    { "idempotency_key": "...", "status": "failed", "error": { "code": "INTERNAL_ERROR", "message": "..." } }
   ],
-  "summary": { "received": 3, "created": 1, "duplicate": 1, "rejected": 1 }
+  "summary": { "received": 4, "created": 1, "duplicate": 1, "rejected": 1, "failed": 1 }
 }
 ```
 
 Rejection codes: `VALIDATION_ERROR`, `INVALID_PHONE`, `UNKNOWN_SKU`, `OCCURRED_AT_IN_FUTURE`, `TOTAL_MISMATCH`, `PRICING_ERROR`.
 
-The till removes `created` and `duplicate` sales from its outbox and keeps `rejected` ones for a supervisor.
+The till removes `created` and `duplicate` sales from its outbox. It keeps `rejected` ones for a supervisor, and sends `failed` ones again later with the same key.
+
+`UNKNOWN_SKU` and `OCCURRED_AT_IN_FUTURE` can succeed if the same sale is sent again later, once the product exists or the server clock has passed the sale time.
 
 ## `GET /api/v1/customers/:phone/summary`
 

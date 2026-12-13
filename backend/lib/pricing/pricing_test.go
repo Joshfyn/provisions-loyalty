@@ -19,6 +19,8 @@ func TestLineTotalKobo(t *testing.T) {
 		{"2kg hard chicken lap", UnitTypeWeightGrams, 2000, 520_000, 1_040_000},
 		{"1kg turkey wings", UnitTypeWeightGrams, 1000, 785_000, 785_000},
 		{"750g soft chicken", UnitTypeWeightGrams, 750, 450_000, 337_500},
+		{"1.5kg titus at odd price", UnitTypeWeightGrams, 1500, 648_500, 972_750},
+		{"333g rounds half up", UnitTypeWeightGrams, 333, 499_500, 166_334},
 	}
 
 	for _, tt := range tests {

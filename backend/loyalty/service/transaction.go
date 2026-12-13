@@ -21,6 +21,8 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
+var errDuplicateSale = errors.New("sale already synced")
+
 func (svc *LoyaltyService) SyncTransactions(c *gin.Context) {
 	req := c.MustGet(middleware.ReqBodySyncTransactions).(dto.SyncTransactionsRequest)
 	now := time.Now()
@@ -33,8 +35,7 @@ func (svc *LoyaltyService) SyncTransactions(c *gin.Context) {
 		result, err := svc.syncTransaction(c.Request.Context(), raw, now)
 		if err != nil {
 			svc.Logger.Errorf(c.Request, "Error syncing transaction: %v", err)
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "internal server error"})
-			return
+			result = failed(rawIdempotencyKey(raw))
 		}
 
 		response.Results = append(response.Results, result)
@@ -45,6 +46,8 @@ func (svc *LoyaltyService) SyncTransactions(c *gin.Context) {
 			response.Summary.Duplicate++
 		case dto.SyncStatusRejected:
 			response.Summary.Rejected++
+		case dto.SyncStatusFailed:
+			response.Summary.Failed++
 		}
 	}
 
@@ -62,13 +65,10 @@ func (svc *LoyaltyService) syncTransaction(ctx context.Context, raw json.RawMess
 	key := &sale.IdempotencyKey
 
 	txn := model.Transaction{IdempotencyKey: uuid.FromStringOrNil(sale.IdempotencyKey)}
-	err := txn.GetTransactionByIdempotencyKey(ctx, svc.DB)
+	existing := model.Transaction{IdempotencyKey: txn.IdempotencyKey}
+	err := existing.GetTransactionByIdempotencyKey(ctx, svc.DB)
 	if err == nil {
-		purchasePoints, err := txn.GetPurchasePoints(ctx, svc.DB)
-		if err != nil {
-			return dto.SyncResult{}, fmt.Errorf("get purchase points failed: %w", err)
-		}
-		return accepted(dto.SyncStatusDuplicate, txn, purchasePoints), nil
+		return svc.duplicate(ctx, txn.IdempotencyKey)
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return dto.SyncResult{}, fmt.Errorf("get transaction failed: %w", err)
@@ -147,7 +147,11 @@ func (svc *LoyaltyService) syncTransaction(ctx context.Context, raw json.RawMess
 			txn.CustomerID = &customer.ID
 		}
 
-		if err := txn.CreateTransaction(ctx, tx); err != nil {
+		err := txn.CreateTransaction(ctx, tx)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return errDuplicateSale
+		}
+		if err != nil {
 			return fmt.Errorf("create transaction failed: %w", err)
 		}
 		if err := txn.CreateTransactionItems(ctx, tx, items); err != nil {
@@ -172,11 +176,26 @@ func (svc *LoyaltyService) syncTransaction(ctx context.Context, raw json.RawMess
 		}
 		return nil
 	})
+	if errors.Is(err, errDuplicateSale) {
+		return svc.duplicate(ctx, txn.IdempotencyKey)
+	}
 	if err != nil {
 		return dto.SyncResult{}, err
 	}
 
 	return accepted(dto.SyncStatusCreated, txn, pointsAwarded), nil
+}
+
+func (svc *LoyaltyService) duplicate(ctx context.Context, key uuid.UUID) (dto.SyncResult, error) {
+	existing := model.Transaction{IdempotencyKey: key}
+	if err := existing.GetTransactionByIdempotencyKey(ctx, svc.DB); err != nil {
+		return dto.SyncResult{}, fmt.Errorf("get transaction failed: %w", err)
+	}
+	purchasePoints, err := existing.GetPurchasePoints(ctx, svc.DB)
+	if err != nil {
+		return dto.SyncResult{}, fmt.Errorf("get purchase points failed: %w", err)
+	}
+	return accepted(dto.SyncStatusDuplicate, existing, purchasePoints), nil
 }
 
 func accepted(status dto.SyncStatus, txn model.Transaction, pointsAwarded int64) dto.SyncResult {
@@ -194,6 +213,14 @@ func rejected(key *string, code, message string, details any) dto.SyncResult {
 		IdempotencyKey: key,
 		Status:         dto.SyncStatusRejected,
 		Error:          &dto.SyncError{Code: code, Message: message, Details: details},
+	}
+}
+
+func failed(key *string) dto.SyncResult {
+	return dto.SyncResult{
+		IdempotencyKey: key,
+		Status:         dto.SyncStatusFailed,
+		Error:          &dto.SyncError{Code: dto.FailInternal, Message: "sale could not be saved; send it again later"},
 	}
 }
 

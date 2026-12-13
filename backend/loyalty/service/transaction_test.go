@@ -1,0 +1,141 @@
+package service
+
+import (
+	"context"
+	"net/http"
+	"sync"
+	"testing"
+	"time"
+)
+
+func TestSyncTransactions(t *testing.T) {
+	requireDB(t)
+
+	t.Run("creates sale and awards points", func(t *testing.T) {
+		_, body := syncSales(t, newSale(randomLocalPhone(), 1_055_000, standardLines()...))
+		r := result(t, body, 0)
+		if r["status"] != "created" || r["points_awarded"] != float64(105) {
+			t.Fatalf("unexpected result %v", r)
+		}
+	})
+
+	t.Run("retry is a duplicate with one ledger row", func(t *testing.T) {
+		sale := newSale(randomLocalPhone(), 1_055_000, standardLines()...)
+		_, first := syncSales(t, sale)
+		_, retry := syncSales(t, sale)
+		id := result(t, first, 0)["transaction"].(map[string]any)["id"]
+		r := result(t, retry, 0)
+		if r["status"] != "duplicate" || r["transaction"].(map[string]any)["id"] != id || r["points_awarded"] != float64(105) {
+			t.Fatalf("unexpected retry %v", r)
+		}
+		if n := countRows(t, "SELECT COUNT(*) FROM loyalty_ledger WHERE transaction_id = $1", id); n != 1 {
+			t.Fatalf("ledger rows = %d, want 1", n)
+		}
+	})
+
+	t.Run("concurrent retries store one sale", func(t *testing.T) {
+		sale := newSale(randomLocalPhone(), 1_055_000, standardLines()...)
+		var wg sync.WaitGroup
+		statuses := make([]int, 10)
+		for i := range statuses {
+			wg.Add(1)
+			go func(i int) {
+				defer wg.Done()
+				statuses[i], _ = syncSales(t, sale)
+			}(i)
+		}
+		wg.Wait()
+		for _, s := range statuses {
+			if s != http.StatusOK {
+				t.Fatalf("statuses = %v, want all 200", statuses)
+			}
+		}
+		key := sale["idempotency_key"]
+		if n := countRows(t, "SELECT COUNT(*) FROM transactions WHERE idempotency_key = $1", key); n != 1 {
+			t.Fatalf("transactions = %d, want 1", n)
+		}
+		if n := countRows(t, "SELECT COUNT(*) FROM loyalty_ledger l JOIN transactions t ON t.id = l.transaction_id WHERE t.idempotency_key = $1", key); n != 1 {
+			t.Fatalf("ledger rows = %d, want 1", n)
+		}
+	})
+
+	weightCases := []struct {
+		name         string
+		grams, price int64
+		want         int64
+	}{
+		{"1.5kg at 648,500 per kg", 1500, 648_500, 972_750},
+		{"333g rounds half up", 333, 499_500, 166_334},
+	}
+	for _, tc := range weightCases {
+		t.Run("weight "+tc.name, func(t *testing.T) {
+			_, body := syncSales(t, newSale("", tc.want, line{SKU: testWeightSKU, QuantityOrGrams: tc.grams, UnitPriceKobo: tc.price}))
+			if r := result(t, body, 0); r["status"] != "created" {
+				t.Fatalf("unexpected result %v", r)
+			}
+		})
+	}
+
+	t.Run("walk-in earns no points", func(t *testing.T) {
+		_, body := syncSales(t, newSale("", 1_055_000, standardLines()...))
+		r := result(t, body, 0)
+		if r["status"] != "created" || r["points_awarded"] != float64(0) || r["transaction"].(map[string]any)["customer_id"] != nil {
+			t.Fatalf("unexpected walk-in %v", r)
+		}
+	})
+
+	t.Run("bad sales are rejected without blocking the batch", func(t *testing.T) {
+		future := newSale("", 1_055_000, standardLines()...)
+		future["occurred_at"] = time.Now().Add(time.Hour).Format(time.RFC3339)
+		_, body := syncSales(t,
+			newSale("", 1_055_000, standardLines()...),
+			newSale("", 1_000_000, standardLines()...),
+			newSale("", 100, line{SKU: "DOES-NOT-EXIST", QuantityOrGrams: 1, UnitPriceKobo: 100}),
+			map[string]any{"idempotency_key": "not-a-uuid"},
+			future,
+		)
+		want := []string{"", "TOTAL_MISMATCH", "UNKNOWN_SKU", "VALIDATION_ERROR", "OCCURRED_AT_IN_FUTURE"}
+		for i, code := range want {
+			r := result(t, body, i)
+			if code == "" && r["status"] != "created" {
+				t.Errorf("result %d = %v, want created", i, r)
+			}
+			if code != "" && (r["status"] != "rejected" || r["error"].(map[string]any)["code"] != code) {
+				t.Errorf("result %d = %v, want rejected %s", i, r, code)
+			}
+		}
+	})
+
+	t.Run("unexpected failure stays on its own sale", func(t *testing.T) {
+		ctx := context.Background()
+		_, err := testPool.Exec(ctx, `
+			CREATE OR REPLACE FUNCTION test_fail_sale() RETURNS trigger LANGUAGE plpgsql AS $$
+			BEGIN
+				IF NEW.device_id = 'till-fail' THEN RAISE EXCEPTION 'forced failure'; END IF;
+				RETURN NEW;
+			END $$;
+			DROP TRIGGER IF EXISTS test_fail_sale ON transactions;
+			CREATE TRIGGER test_fail_sale BEFORE INSERT ON transactions FOR EACH ROW EXECUTE FUNCTION test_fail_sale();`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer testPool.Exec(ctx, "DROP TRIGGER IF EXISTS test_fail_sale ON transactions; DROP FUNCTION IF EXISTS test_fail_sale();")
+
+		broken := newSale("", 1_055_000, standardLines()...)
+		broken["device_id"] = "till-fail"
+		status, body := syncSales(t, newSale("", 1_055_000, standardLines()...), broken, newSale("", 1_055_000, standardLines()...))
+		if status != http.StatusOK {
+			t.Fatalf("status = %d, want 200", status)
+		}
+		got := []any{result(t, body, 0)["status"], result(t, body, 1)["status"], result(t, body, 2)["status"]}
+		if got[0] != "created" || got[1] != "failed" || got[2] != "created" {
+			t.Fatalf("statuses = %v, want created, failed, created", got)
+		}
+	})
+
+	t.Run("malformed envelope is 400", func(t *testing.T) {
+		if status, _ := doJSON(t, http.MethodPost, "/api/v1/transactions/sync", map[string]any{"foo": 1}); status != http.StatusBadRequest {
+			t.Fatalf("status = %d, want 400", status)
+		}
+	})
+}

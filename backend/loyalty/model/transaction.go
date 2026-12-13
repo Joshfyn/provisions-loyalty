@@ -63,6 +63,7 @@ func (t *Transaction) CreateTransaction(ctx context.Context, db db.DBTX) error {
 	return db.QueryRow(ctx, `
 		INSERT INTO transactions (idempotency_key, customer_id, total_amount_kobo, payment_method, device_id, occurred_at)
 		VALUES ($1, $2, $3, $4, $5, $6)
+		ON CONFLICT (idempotency_key) DO NOTHING
 		RETURNING id, synced_at`,
 		t.IdempotencyKey, t.CustomerID, t.TotalAmountKobo, t.PaymentMethod, t.DeviceID, t.OccurredAt,
 	).Scan(&t.ID, &t.SyncedAt)

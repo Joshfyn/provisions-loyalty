@@ -13,6 +13,7 @@ const (
 	SyncStatusCreated   SyncStatus = "created"
 	SyncStatusDuplicate SyncStatus = "duplicate"
 	SyncStatusRejected  SyncStatus = "rejected"
+	SyncStatusFailed    SyncStatus = "failed"
 )
 
 const (
@@ -22,6 +23,7 @@ const (
 	RejectFutureSale     = "OCCURRED_AT_IN_FUTURE"
 	RejectTotalMismatch  = "TOTAL_MISMATCH"
 	RejectPricingFailure = "PRICING_ERROR"
+	FailInternal         = "INTERNAL_ERROR"
 )
 
 type SyncTransactionsRequest struct {
@@ -64,6 +66,7 @@ type SyncSummary struct {
 	Created   int `json:"created"`
 	Duplicate int `json:"duplicate"`
 	Rejected  int `json:"rejected"`
+	Failed    int `json:"failed"`
 }
 
 type SyncTransactionsResponse struct {

@@ -19,6 +19,7 @@ func TestNormalize(t *testing.T) {
 		{"brackets", "(0801) 2345601", "+2348012345601"},
 		{"e164", "+2348012345601", "+2348012345601"},
 		{"e164 with spaces", "+234 801 234 5601", "+2348012345601"},
+		{"country code without plus", "2348012345601", "+2348012345601"},
 	}
 
 	for _, tt := range tests {
@@ -43,7 +44,7 @@ func TestNormalizeLocalAndE164Match(t *testing.T) {
 }
 
 func TestNormalizeRejectsInvalid(t *testing.T) {
-	for _, raw := range []string{"", "not-a-phone", "123456", "+23480123", "+2340801234560"} {
+	for _, raw := range []string{"", "not-a-phone", "123456", "+23480123", "+2340801234560", "447123456789"} {
 		if _, err := Normalize(raw); !errors.Is(err, ErrInvalidPhoneNumber) {
 			t.Errorf("Normalize(%q) error = %v, want ErrInvalidPhoneNumber", raw, err)
 		}
