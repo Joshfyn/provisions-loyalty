@@ -11,6 +11,11 @@ const (
 	ReqBodyListStock              = "list_stock"
 	ReqBodyProductFeed            = "product_feed"
 	CtxDevice                     = "device"
+	ReqBodyCreateSupplier         = "create_supplier"
+	ReqBodyCreatePurchaseOrder    = "create_purchase_order"
+	ReqBodyReplaceOrderLines      = "replace_order_lines"
+	ReqBodyStockEvent             = "stock_event"
+	ReqBodyOrderID                = "order_id"
 )
 
 const MaxSyncBodyBytes = 5 << 20

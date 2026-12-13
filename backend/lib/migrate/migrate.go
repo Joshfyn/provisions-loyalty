@@ -40,6 +40,9 @@ func readFiles(dir string) ([]file, error) {
 
 	files := make([]file, 0, len(paths))
 	for _, p := range paths {
+		if strings.HasSuffix(p, ".down.sql") {
+			continue
+		}
 		content, err := os.ReadFile(p)
 		if err != nil {
 			return nil, err

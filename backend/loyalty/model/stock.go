@@ -16,16 +16,32 @@ type StockLevel struct {
 	UnitType       pricing.UnitType `json:"unit_type"`
 	QuantityOnHand int64            `json:"quantity_on_hand"`
 	IsNegative     bool             `json:"is_negative"`
+	AverageCost    *int64           `json:"average_cost_kobo"`
+	StockValue     int64            `json:"stock_value_kobo"`
 	UpdatedAt      *time.Time       `json:"updated_at"`
 }
 
-const stockColumns = `p.sku, p.name, p.unit_type, COALESCE(s.quantity, 0), COALESCE(s.quantity, 0) < 0, s.updated_at`
-const stockFrom = ` FROM products p LEFT JOIN stock_levels s ON s.product_id = p.id `
+const stockColumns = `p.sku, p.name, p.unit_type, COALESCE(s.quantity, 0), COALESCE(s.quantity, 0) < 0, s.updated_at, c.average_cost_kobo`
+const stockFrom = ` FROM products p LEFT JOIN stock_levels s ON s.product_id = p.id LEFT JOIN product_costs c ON c.product_id = p.id `
+
+// setValue works out stock value at average cost, counting negative stock as none.
+func (s *StockLevel) setValue() {
+	if s.AverageCost == nil || s.QuantityOnHand <= 0 {
+		return
+	}
+	perPricingUnit := int64(1)
+	if s.UnitType == pricing.UnitTypeWeightGrams {
+		perPricingUnit = pricing.GramsPerKg
+	}
+	s.StockValue = roundDiv(*s.AverageCost*s.QuantityOnHand, perPricingUnit)
+}
 
 func (s *StockLevel) GetStockBySKU(ctx context.Context, db db.DBTX) error {
-	return db.QueryRow(ctx, "SELECT "+stockColumns+stockFrom+"WHERE p.sku = $1", s.SKU).Scan(
-		&s.SKU, &s.Name, &s.UnitType, &s.QuantityOnHand, &s.IsNegative, &s.UpdatedAt,
+	err := db.QueryRow(ctx, "SELECT "+stockColumns+stockFrom+"WHERE p.sku = $1", s.SKU).Scan(
+		&s.SKU, &s.Name, &s.UnitType, &s.QuantityOnHand, &s.IsNegative, &s.UpdatedAt, &s.AverageCost,
 	)
+	s.setValue()
+	return err
 }
 
 func (s *StockLevel) GetStockLevels(ctx context.Context, db db.DBTX, onlyNegative bool, limit, offset int) ([]StockLevel, error) {
@@ -41,9 +57,10 @@ func (s *StockLevel) GetStockLevels(ctx context.Context, db db.DBTX, onlyNegativ
 	levels := []StockLevel{}
 	for rows.Next() {
 		var level StockLevel
-		if err := rows.Scan(&level.SKU, &level.Name, &level.UnitType, &level.QuantityOnHand, &level.IsNegative, &level.UpdatedAt); err != nil {
+		if err := rows.Scan(&level.SKU, &level.Name, &level.UnitType, &level.QuantityOnHand, &level.IsNegative, &level.UpdatedAt, &level.AverageCost); err != nil {
 			return nil, err
 		}
+		level.setValue()
 		levels = append(levels, level)
 	}
 	return levels, rows.Err()

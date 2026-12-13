@@ -1,0 +1,210 @@
+package service
+
+import (
+	"context"
+	"errors"
+	"net/http"
+
+	"github.com/gin-gonic/gin"
+	"github.com/gofrs/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+
+	"provisions-loyalty/loyalty/dto"
+	"provisions-loyalty/loyalty/middleware"
+	"provisions-loyalty/loyalty/model"
+)
+
+// respondWithError sends a dto.ErrorResponse.
+func respondWithError(c *gin.Context, status int, code, message string) {
+	c.JSON(status, dto.ErrorResponse{Error: code, Message: message})
+}
+
+func toOrderLines(reqs []dto.OrderLineRequest) []model.NewOrderLine {
+	lines := make([]model.NewOrderLine, len(reqs))
+	for i, r := range reqs {
+		lines[i] = model.NewOrderLine{
+			SKU:             r.SKU,
+			PackName:        r.PackName,
+			QuantityOrdered: r.QuantityOrdered,
+			UnitCostKobo:    r.UnitCostKobo,
+		}
+	}
+	return lines
+}
+
+func toLineQuantities(reqs []dto.LineQuantityRequest) []model.LineQuantity {
+	quantities := make([]model.LineQuantity, len(reqs))
+	for i, r := range reqs {
+		quantities[i] = model.LineQuantity{LineID: r.LineID, Quantity: r.Quantity, Reason: r.Reason}
+	}
+	return quantities
+}
+
+// respondPurchaseError maps a purchasing error to its response, and reports whether it did.
+func respondPurchaseError(c *gin.Context, err error) bool {
+	var unknown *model.UnknownProductError
+	var pgErr *pgconn.PgError
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		respondWithError(c, http.StatusNotFound, dto.CodeNotFound, "purchase order not found")
+	case errors.As(err, &unknown):
+		respondWithError(c, http.StatusBadRequest, dto.CodeUnknownProduct, unknown.Error())
+	case errors.Is(err, model.ErrUnknownLine):
+		respondWithError(c, http.StatusBadRequest, dto.CodeUnknownLine, err.Error())
+	case errors.Is(err, model.ErrOrderNotEditable):
+		respondWithError(c, http.StatusConflict, dto.CodeOrderNotEditable, err.Error())
+	case errors.Is(err, model.ErrOrderNotReceivable):
+		respondWithError(c, http.StatusConflict, dto.CodeOrderNotReceivable, err.Error())
+	case errors.Is(err, model.ErrOverReceipt):
+		respondWithError(c, http.StatusConflict, dto.CodeOverReceipt, err.Error())
+	case errors.Is(err, model.ErrOverReturn):
+		respondWithError(c, http.StatusConflict, dto.CodeOverReturn, err.Error())
+	case errors.As(err, &pgErr) && pgErr.Code == "23503":
+		respondWithError(c, http.StatusBadRequest, dto.CodeValidation, "supplier does not exist")
+	default:
+		return false
+	}
+	return true
+}
+
+func (svc *LoyaltyService) respondPurchaseOrder(c *gin.Context, status int, id uuid.UUID) {
+	po := model.PurchaseOrder{ID: id}
+	if err := po.GetPurchaseOrder(c.Request.Context(), svc.DB); err != nil {
+		if respondPurchaseError(c, err) {
+			return
+		}
+		svc.Logger.WithField("purchaseOrderID", id).Errorf(c.Request, "GetPurchaseOrder failed to load the order: %v", err)
+		respondWithError(c, http.StatusInternalServerError, dto.CodeInternal, "internal server error")
+		return
+	}
+	c.JSON(status, po)
+}
+
+// CreateSupplier adds a supplier.
+func (svc *LoyaltyService) CreateSupplier(c *gin.Context) {
+	req := c.MustGet(middleware.ReqBodyCreateSupplier).(dto.CreateSupplierRequest)
+
+	supplier := model.Supplier{
+		Name:         req.Name,
+		PhoneNumber:  req.PhoneNumber,
+		LeadTimeDays: 2,
+	}
+	if req.LeadTimeDays != nil {
+		supplier.LeadTimeDays = *req.LeadTimeDays
+	}
+	err := supplier.CreateSupplier(c.Request.Context(), svc.DB)
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+		respondWithError(c, http.StatusConflict, dto.CodeSupplierExists, "a supplier with this name already exists")
+		return
+	}
+	if err != nil {
+		svc.Logger.Errorf(c.Request, "CreateSupplier failed to save: %v", err)
+		respondWithError(c, http.StatusInternalServerError, dto.CodeInternal, "internal server error")
+		return
+	}
+	c.JSON(http.StatusCreated, supplier)
+}
+
+// GetSuppliers lists suppliers.
+func (svc *LoyaltyService) GetSuppliers(c *gin.Context) {
+	var supplier model.Supplier
+	suppliers, err := supplier.GetSuppliers(c.Request.Context(), svc.DB)
+	if err != nil {
+		svc.Logger.Errorf(c.Request, "GetSuppliers failed to list: %v", err)
+		respondWithError(c, http.StatusInternalServerError, dto.CodeInternal, "internal server error")
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"suppliers": suppliers})
+}
+
+// CreatePurchaseOrder saves a draft order.
+func (svc *LoyaltyService) CreatePurchaseOrder(c *gin.Context) {
+	req := c.MustGet(middleware.ReqBodyCreatePurchaseOrder).(dto.CreatePurchaseOrderRequest)
+
+	po := model.PurchaseOrder{SupplierID: req.SupplierID, Reference: req.Reference}
+	err := pgx.BeginFunc(c.Request.Context(), svc.DB, func(tx pgx.Tx) error {
+		return po.CreatePurchaseOrder(c.Request.Context(), tx, toOrderLines(req.Lines))
+	})
+	if err != nil {
+		if respondPurchaseError(c, err) {
+			return
+		}
+		svc.Logger.Errorf(c.Request, "CreatePurchaseOrder failed to save: %v", err)
+		respondWithError(c, http.StatusInternalServerError, dto.CodeInternal, "internal server error")
+		return
+	}
+	svc.respondPurchaseOrder(c, http.StatusCreated, po.ID)
+}
+
+// GetPurchaseOrder returns an order with its lines.
+func (svc *LoyaltyService) GetPurchaseOrder(c *gin.Context) {
+	id := uuid.FromStringOrNil(c.MustGet(middleware.ReqBodyOrderID).(string))
+	svc.respondPurchaseOrder(c, http.StatusOK, id)
+}
+
+// ReplaceOrderLines swaps the lines of a draft order.
+func (svc *LoyaltyService) ReplaceOrderLines(c *gin.Context) {
+	req := c.MustGet(middleware.ReqBodyReplaceOrderLines).(dto.ReplaceOrderLinesRequest)
+
+	po := model.PurchaseOrder{ID: uuid.FromStringOrNil(req.OrderID)}
+	err := pgx.BeginFunc(c.Request.Context(), svc.DB, func(tx pgx.Tx) error {
+		return po.ReplaceLines(c.Request.Context(), tx, toOrderLines(req.Lines))
+	})
+	svc.finishOrderChange(c, "ReplaceOrderLines", po.ID, err)
+}
+
+// MarkOrdered sends a draft order to the supplier.
+func (svc *LoyaltyService) MarkOrdered(c *gin.Context) {
+	po := model.PurchaseOrder{ID: uuid.FromStringOrNil(c.MustGet(middleware.ReqBodyOrderID).(string))}
+	err := pgx.BeginFunc(c.Request.Context(), svc.DB, func(tx pgx.Tx) error {
+		return po.MarkOrdered(c.Request.Context(), tx)
+	})
+	svc.finishOrderChange(c, "MarkOrdered", po.ID, err)
+}
+
+// ReceivePurchaseOrder books a delivery into stock. A repeated idempotency key changes nothing.
+func (svc *LoyaltyService) ReceivePurchaseOrder(c *gin.Context) {
+	svc.stockEvent(c, "ReceivePurchaseOrder", "receipt", func(ctx context.Context, tx pgx.Tx, po *model.PurchaseOrder, quantities []model.LineQuantity) error {
+		return po.Receive(ctx, tx, quantities)
+	})
+}
+
+// ReturnToSupplier sends received stock back. A repeated idempotency key changes nothing.
+func (svc *LoyaltyService) ReturnToSupplier(c *gin.Context) {
+	svc.stockEvent(c, "ReturnToSupplier", "return", func(ctx context.Context, tx pgx.Tx, po *model.PurchaseOrder, quantities []model.LineQuantity) error {
+		return po.ReturnToSupplier(ctx, tx, quantities)
+	})
+}
+
+func (svc *LoyaltyService) stockEvent(c *gin.Context, name, kind string, apply func(context.Context, pgx.Tx, *model.PurchaseOrder, []model.LineQuantity) error) {
+	req := c.MustGet(middleware.ReqBodyStockEvent).(dto.StockEventRequest)
+	ctx := c.Request.Context()
+
+	po := model.PurchaseOrder{ID: uuid.FromStringOrNil(req.OrderID)}
+	if err := po.GetPurchaseOrder(ctx, svc.DB); err != nil {
+		svc.finishOrderChange(c, name, po.ID, err)
+		return
+	}
+	err := pgx.BeginFunc(ctx, svc.DB, func(tx pgx.Tx) error {
+		claimed, err := po.ClaimEvent(ctx, tx, uuid.FromStringOrNil(req.IdempotencyKey), kind)
+		if err != nil || !claimed {
+			return err
+		}
+		return apply(ctx, tx, &po, toLineQuantities(req.Lines))
+	})
+	svc.finishOrderChange(c, name, po.ID, err)
+}
+
+func (svc *LoyaltyService) finishOrderChange(c *gin.Context, name string, id uuid.UUID, err error) {
+	if err != nil {
+		if respondPurchaseError(c, err) {
+			return
+		}
+		svc.Logger.WithField("purchaseOrderID", id).Errorf(c.Request, "%s failed to commit: %v", name, err)
+		respondWithError(c, http.StatusInternalServerError, dto.CodeInternal, "internal server error")
+		return
+	}
+	svc.respondPurchaseOrder(c, http.StatusOK, id)
+}

@@ -124,5 +124,25 @@ Every stock change is a row in `stock_movements` (sale, received, returned, wast
 
 Each synced sale takes its lines out of stock in the same database transaction. A duplicate sale takes nothing. Offline sales are never refused, so stock can go below zero; such items show `is_negative: true`.
 
-- `GET /api/v1/inventory/:sku` returns `quantity_on_hand` and `is_negative`.
+- `GET /api/v1/inventory/:sku` returns `quantity_on_hand`, `is_negative`, `average_cost_kobo` and `stock_value_kobo`.
 - `GET /api/v1/inventory?negative=true&limit=100&offset=0` lists stock, optionally only items below zero.
+
+## Suppliers and purchase orders
+
+All of these need the owner key. Errors here have a code and a message, for example `{"error": "over_receipt", "message": "more received than is outstanding"}`.
+
+- `POST /api/v1/suppliers` with `name`, optional `phone_number` and `lead_time_days` (default 2). `GET /api/v1/suppliers` lists them.
+- `POST /api/v1/purchase-orders` starts a draft: `supplier_id`, optional `reference`, and `lines` of `sku`, optional `pack_name`, `quantity_ordered` and `unit_cost_kobo`. When a pack is named, quantity and cost are per pack.
+- `GET /api/v1/purchase-orders/:id` returns the order and its lines.
+- `PUT /api/v1/purchase-orders/:id/lines` replaces the lines. Only drafts can change (`409 order_not_editable`).
+- `POST /api/v1/purchase-orders/:id/order` marks the draft as sent.
+- `POST /api/v1/purchase-orders/:id/receive` with `idempotency_key` and `lines` of `line_id` and `quantity`. Stock goes up by quantity times the pack size, so 20 cartons of 10 kg add 200,000 g. The order becomes `part_received` or `received`. More than is outstanding is `409 over_receipt`. The same key again changes nothing.
+- `POST /api/v1/purchase-orders/:id/returns` takes the same body, with an optional `reason` per line, and takes stock out. More than was received is `409 over_return`.
+
+Each delivery updates the product's weighted average cost: per item, or per kg for weighed products, rounded half up to the kobo. Stock below zero counts as none when working this out.
+
+```bash
+curl -s -X POST localhost:8080/api/v1/purchase-orders/$PO/receive \
+  -H "X-OWNER-KEY: $OWNER_API_KEY" -H 'Content-Type: application/json' \
+  -d '{"idempotency_key":"'$(uuidgen)'","lines":[{"line_id":1,"quantity":20}]}'
+```
