@@ -473,7 +473,7 @@ components:
       properties:
         id: { type: integer, format: int64 }
         name: { type: string }
-        quantity_or_grams: { type: integer, format: int64, description: Units for unit products, grams for weighed products }
+        quantity_or_grams: { type: integer, format: int64, description: "Units for unit products, grams for weighed products" }
 
     Product:
       type: object
@@ -485,7 +485,7 @@ components:
         category_id: { type: integer, format: int64 }
         category: { type: string }
         unit_type: { type: string, enum: [unit, weight_grams] }
-        unit_price_kobo: { type: integer, format: int64, description: Per item, or per kilogram for weighed products }
+        unit_price_kobo: { type: integer, format: int64, description: "Per item, or per kilogram for weighed products" }
         plu: { type: string, nullable: true }
         is_active: { type: boolean }
         updated_at: { type: string, format: date-time }
@@ -546,6 +546,6 @@ components:
         sku: { type: string }
         name: { type: string }
         unit_type: { type: string, enum: [unit, weight_grams] }
-        quantity_on_hand: { type: integer, format: int64, description: Grams for weighed products, units for the rest }
+        quantity_on_hand: { type: integer, format: int64, description: "Grams for weighed products, units for the rest" }
         is_negative: { type: boolean, description: True when more was sold than the system knew about }
         updated_at: { type: string, format: date-time, nullable: true }
