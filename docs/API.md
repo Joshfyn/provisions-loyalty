@@ -19,6 +19,8 @@ The full contract is in [openapi.yaml](openapi.yaml). Example sync batches and t
 - Loyalty: 1 point per ₦100 (10,000 kobo) of a sale, rounded down. Walk-ins earn none.
 - `loyalty_ledger` is append-only. A balance is the sum of `points_delta`. Corrections are new `adjustment` rows.
 - Schema changes go in a new numbered file in `migrations/`. Never edit a merged one.
+- Every response has an `X-Request-ID` header, and every log line for that request has the same `requestID`. A till can send its own `X-Request-ID` (up to 64 letters, digits, `.`, `_`, `:` or `-`) and gets the same one back; anything else is replaced with a new ID.
+- Logs never hold phone numbers, names or keys. The access log records the route pattern, such as `/api/v1/customers/:phone/summary`, not the real path.
 
 ## `GET /health`
 

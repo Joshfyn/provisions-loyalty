@@ -23,6 +23,7 @@ const (
 	ReqBodyCountID                = "count_id"
 	ReqBodyRedeemPoints           = "redeem_points"
 	ReqBodyAdjustPoints           = "adjust_points"
+	CtxRequestID                  = "request_id"
 )
 
 const MaxSyncBodyBytes = 5 << 20

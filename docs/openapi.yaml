@@ -5,6 +5,8 @@ info:
   description: |
     API for the store's tills. Money is integer kobo and weight is integer grams.
     Error bodies are `{"error": "message"}` unless a schema says otherwise.
+    Every response has an `X-Request-ID` header. A request may send its own, which is returned and logged when it is
+    1 to 64 letters, digits, `.`, `_`, `:` or `-`.
 servers:
   - url: http://localhost:8080
 security:

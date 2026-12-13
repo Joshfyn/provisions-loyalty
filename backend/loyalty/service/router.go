@@ -7,7 +7,8 @@ import (
 )
 
 func NewLoyaltyRouter(svc *LoyaltyService) *gin.Engine {
-	r := gin.Default()
+	r := gin.New()
+	r.Use(middleware.RequestID, svc.AccessLog, svc.Recovery())
 
 	r.GET("/health", svc.Health)
 
