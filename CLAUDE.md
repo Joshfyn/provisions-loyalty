@@ -16,7 +16,7 @@ Loyalty and inventory system for a frozen foods and provisions store in Lagos. C
 
 Follow the layout of `github.com/joshfyn/health-tech`:
 
-- One folder per service with `main.go`, `dto/`, `model/`, `service/` and `middleware/`. Request keys live in `middleware/constant.go`.
+- One folder per service with `main.go`, `dto/`, `model/`, `service/` and `middleware/`. Request keys live in `middleware/constant.go`. Services: `loyalty` (till and owner API) and `engagement` (sends messages, takes provider webhooks).
 - Middleware validates and normalises the request, then `c.Set(...)`. Handlers read it with `c.MustGet(middleware.ReqBody...)`.
 - Handlers are methods on the service struct (`func (svc *LoyaltyService) X(c *gin.Context)`). The router lives in `service/router.go`.
 - Database code is methods on model receivers (`func (cu *Customer) GetCustomerByPhone(ctx, db)`), taking `db.DBTX` so they work with the pool or a transaction.
@@ -46,7 +46,8 @@ Code written from PL-20 on also follows the school-invoice rules below. Older co
 - Only external clients are mocked, with mockery mocks created by `mockX.NewIName(t)` so expectations are checked automatically.
 - Subtests never depend on each other or on their order. Each uses its own random phone and keys.
 - The database is never mocked. Service tests run against PostgreSQL when `TEST_DATABASE_URL` is set.
-- Redis is an external client too: tests use the `ratelimit.ILimiter` mock, never a real Redis.
+- Redis is an external client too: tests use the `ratelimit.ILimiter` mock, never a real Redis. WhatsApp and SMS use the `sender.ISender` mock.
+- The engagement tests apply all migrations in their own throwaway schema, so their worker never sees rows from the loyalty tests.
 - Done means `make vet` and `make test` (which runs `make generate` first) pass with `TEST_DATABASE_URL` set.
 
 ## Domain rules

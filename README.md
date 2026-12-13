@@ -56,6 +56,19 @@ The API runs on `http://localhost:8080`.
 curl -s localhost:8080/health
 ```
 
+## Run the messaging service
+
+The engagement service turns each sale into a receipt message and sends it by WhatsApp, falling back to SMS, to customers who agreed. In another terminal:
+
+```bash
+cd backend
+ENGAGEMENT_SERVICE_PORT=8081 go run engagement/main.go
+```
+
+With no provider set it uses console senders, which print each message instead of sending it. To send for real, set `WHATSAPP_PROVIDER=meta` with `META_TOKEN`, `META_PHONE_NUMBER_ID`, `META_APP_SECRET` and `META_VERIFY_TOKEN`, and `SMS_PROVIDER=termii` with `TERMII_API_KEY`, `TERMII_SENDER_ID` and `TERMII_WEBHOOK_SECRET`. With `ENV=prod` it refuses to start with console senders.
+
+You can run more than one copy; no message is sent twice.
+
 ## Add a till
 
 Every till needs its own key. The key is shown once, so enter it on the till straight away:

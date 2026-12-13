@@ -12,3 +12,11 @@ Work found while building that is not part of the current ticket.
 - [ ] `migrations/001_*.sql` to `005_*.sql`: old numbered files with no `.down.sql`. Leave them as they are (merged), but the migrate tool should learn to run down files if rollbacks are needed.
 - [ ] `backend/logger`: `Errorf` calls have no priority field; add priorities like school-invoice's `clog` (p1 to p4).
 - [x] `backend/Makefile`: added `generate` (mockery, pinned `MOCKERY_VERSION`), `vet` and `test`.
+
+## Messaging
+
+- [ ] `backend/lib/webhook/signature.go`: the Termii signature scheme (HMAC-SHA512 in `X-Termii-Signature`) is not confirmed from Termii's docs; check it in the Termii dashboard before going live.
+- [ ] `backend/lib/sender/termii.go`: the send request follows Termii's `/api/sms/send` as commonly documented; check it with a real key.
+- [ ] `backend/lib/sender/whatsapp.go`: sends free text, which WhatsApp only allows within 24 hours of the customer's last message. PL-16 switches receipts to approved templates.
+- [ ] `backend/engagement/service/webhook.go`: STOP replies by SMS are not received yet; Termii inbound messages need their own webhook.
+- [ ] `backend/engagement/service/worker.go`: if a copy stops after a provider accepted a message but before saving it, the message can be sent again when its lease ends. Neither provider takes an idempotency key to stop this.

@@ -116,7 +116,7 @@ Every saved sale adds one `transaction.created` row to `outbox_events` in the sa
 Customers choose per channel, `whatsapp` or `sms`. A channel never answered counts as no, and nothing is sent without a yes. Every change is kept in `consent_history` with when it happened and where it came from (`till`, `owner` or `inbound_message`).
 
 - `PUT /api/v1/customers/:phone/consent` (till or owner key) with `channel`, `granted` (true or false) and an optional `note`. A till key is saved as `till`, the owner key as `owner`. The same choice again adds no history. The response and the customer summary both have `consent`.
-- `POST /api/v1/messages/inbound` with `provider_message_id`, `channel`, `from` and `text` handles a customer's reply. `STOP` (also `UNSUBSCRIBE`, `END`, `QUIT`, `CANCEL`) turns that channel off at once, and `START` turns it back on. The response `action` is `opted_out`, `opted_in` or `ignored`. The same `provider_message_id` again changes nothing and returns the first action. Only the keyword is stored, never the message text. For now this takes the owner key; PL-13 puts the provider's signed webhook in front of it.
+- `POST /api/v1/messages/inbound` with `provider_message_id`, `channel`, `from` and `text` handles a customer's reply. `STOP` (also `UNSUBSCRIBE`, `END`, `QUIT`, `CANCEL`) turns that channel off at once, and `START` turns it back on. The response `action` is `opted_out`, `opted_in` or `ignored`. The same `provider_message_id` again changes nothing and returns the first action. Only the keyword is stored, never the message text. WhatsApp replies also arrive through the engagement service's signed webhook (below); this route stays for the owner and for testing.
 
 ## Products
 
@@ -192,3 +192,24 @@ Owner key only. A count goes `open` → `closed` → `approved`.
 - `POST /api/v1/stock-counts/:id/approve` writes one `counted` movement per item that differs, and saves `unit_cost_kobo` and `value_kobo` (negative for a loss) at average cost. Approving an open or already approved count is `409 count_not_closed`.
 
 Find items to count by scanning (`GET /api/v1/lookup`) or from the product list.
+
+## Engagement service
+
+A separate service (default port 8081) that sends the messages. It has no customer API, only health and provider webhooks.
+
+### Sending
+
+- Each new `transaction.created` event becomes one receipt message if the sale has a customer who agreed to at least one channel. Other events are marked done with no message.
+- Consent is checked again just before sending. WhatsApp is tried first, then SMS in the same round. Every try is saved in `message_attempts`.
+- If every channel fails, the message is tried again after 30 seconds, then 1, 2 and 4 minutes, up to an hour apart. After 5 attempts it is `failed`.
+- Each provider has a send cap per minute (`WHATSAPP_PER_MINUTE`, `SMS_PER_MINUTE`, counted in Redis). When the cap is reached the message waits for the next minute, and that wait does not count as an attempt. Without Redis there is no cap.
+- Copies of the service claim messages with `FOR UPDATE SKIP LOCKED` and a 2-minute lease, so two copies never send the same message. If a copy stops mid-send, the message is handed back when the lease ends.
+- Message statuses: `pending`, `sending`, `sent`, `delivered`, `failed`, `skipped`.
+
+### Webhooks
+
+All POST webhooks check a signature over the raw body before reading it. A missing or wrong signature is `401 invalid_signature` and changes nothing.
+
+- `GET /webhooks/whatsapp` answers Meta's setup check: with `hub.mode=subscribe` and the right `hub.verify_token` it returns `hub.challenge`; otherwise `403`.
+- `POST /webhooks/whatsapp` needs `X-Hub-Signature-256: sha256=<hex HMAC-SHA256 of the body with META_APP_SECRET>`. Statuses `delivered` and `read` mark a sent message delivered, and `failed` marks it failed. Text replies go through the STOP and START rules.
+- `POST /webhooks/sms` needs `X-Termii-Signature: <hex HMAC-SHA512 of the body with TERMII_WEBHOOK_SECRET>` and a body with `message_id` and `status`. `Delivered` marks the SMS delivered; `Failed`, `Rejected` and `Expired` mark it failed.
