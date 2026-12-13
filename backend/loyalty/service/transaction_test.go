@@ -224,3 +224,107 @@ func TestSyncTransactions(t *testing.T) {
 		}
 	})
 }
+
+// TestSyncTransactions covers the outbox event each saved sale queues. The older checks are in the plain TestSyncTransactions.
+func (ts *TestSuiteData) TestSyncTransactions() {
+	ctx := context.Background()
+	// fails a sale after its outbox row is written, for one total only
+	_, err := testPool.Exec(ctx, `
+		CREATE OR REPLACE FUNCTION test_fail_after_outbox() RETURNS trigger LANGUAGE plpgsql AS $$
+		BEGIN
+			IF NEW.payload->>'total_amount_kobo' = '7770001' THEN RAISE EXCEPTION 'forced failure after outbox'; END IF;
+			RETURN NEW;
+		END $$;
+		DROP TRIGGER IF EXISTS test_fail_after_outbox ON outbox_events;
+		CREATE TRIGGER test_fail_after_outbox AFTER INSERT ON outbox_events FOR EACH ROW EXECUTE FUNCTION test_fail_after_outbox();`)
+	ts.Require().NoError(err)
+	defer testPool.Exec(ctx, "DROP TRIGGER IF EXISTS test_fail_after_outbox ON outbox_events; DROP FUNCTION IF EXISTS test_fail_after_outbox();")
+
+	type args struct {
+		customer bool
+		total    int64
+		resend   bool
+	}
+	type expected struct {
+		status string
+		events int
+	}
+	tests := []struct {
+		name       string
+		args       args
+		expected   expected
+		expectedFn func(sale map[string]interface{})
+	}{
+		{
+			name:     "a saved sale queues one transaction.created event",
+			args:     args{customer: true, total: 1_055_000},
+			expected: expected{status: "created", events: 1},
+			expectedFn: func(sale map[string]interface{}) {
+				var payload string
+				err := testPool.QueryRow(ctx, `
+					SELECT      o.payload::text
+					FROM        outbox_events o
+					INNER JOIN  transactions t
+					    ON      t.id = o.aggregate_id
+					WHERE       t.idempotency_key = $1`,
+					sale["idempotency_key"],
+				).Scan(&payload)
+				ts.Require().NoError(err)
+				ts.Contains(payload, `"points_awarded": 105`)
+				ts.Contains(payload, `"total_amount_kobo": 1055000`)
+				ts.NotRegexp(phonePattern, payload)
+			},
+		},
+		{
+			name:     "a resent sale is a duplicate and adds no event",
+			args:     args{customer: true, total: 1_055_000, resend: true},
+			expected: expected{status: "duplicate", events: 1},
+		},
+		{
+			name:     "a walk-in sale queues an event too",
+			args:     args{total: 1_055_000},
+			expected: expected{status: "created", events: 1},
+		},
+		{
+			name:     "a sale that fails after its event is written leaves neither",
+			args:     args{total: 7_770_001},
+			expected: expected{status: "failed", events: 0},
+			expectedFn: func(sale map[string]interface{}) {
+				ts.Equal(0, ts.countRows("SELECT COUNT(*) FROM transactions WHERE idempotency_key = $1", sale["idempotency_key"]))
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		ts.Run(tt.name, func() {
+			phone := ""
+			if tt.args.customer {
+				phone = randomLocalPhone()
+			}
+			lines := standardLines()
+			if tt.args.total == 7_770_001 {
+				lines = []line{{SKU: testUnitSKU, QuantityOrGrams: 1, UnitPriceKobo: 7_770_001}}
+			}
+			sale := newSale(phone, tt.args.total, lines...)
+			if tt.args.resend {
+				syncSales(ts.T(), sale)
+			}
+
+			status, body := syncSales(ts.T(), sale)
+			ts.Require().Equal(http.StatusOK, status)
+			ts.Equal(tt.expected.status, result(ts.T(), body, 0)["status"])
+			ts.Equal(tt.expected.events, ts.countRows(`
+				SELECT      COUNT(*)
+				FROM        outbox_events o
+				INNER JOIN  transactions t
+				    ON      t.id = o.aggregate_id
+				WHERE       t.idempotency_key = $1
+				    AND     o.event_type      = 'transaction.created'`,
+				sale["idempotency_key"],
+			))
+			if tt.expectedFn != nil {
+				tt.expectedFn(sale)
+			}
+		})
+	}
+}

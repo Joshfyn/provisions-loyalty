@@ -70,6 +70,13 @@ func (svc *LoyaltyService) GetCustomerSummary(c *gin.Context) {
 		return
 	}
 
+	consents, err := model.GetConsents(ctx, svc.DB, customer.ID)
+	if err != nil {
+		svc.Logger.Errorf(c.Request, "Error getting consent: %v", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal server error"})
+		return
+	}
+
 	c.JSON(http.StatusOK, dto.CustomerSummaryResponse{
 		Customer:         customer,
 		TotalSpendKobo:   totals.TotalSpendKobo,
@@ -79,5 +86,6 @@ func (svc *LoyaltyService) GetCustomerSummary(c *gin.Context) {
 		LastPurchaseAt:   totals.LastPurchaseAt,
 		TopItems:         topItems,
 		RecentPoints:     recentPoints,
+		Consent:          consents,
 	})
 }

@@ -21,12 +21,13 @@ type CustomerSummaryRequest struct {
 }
 
 type CustomerSummaryResponse struct {
-	Customer         model.Customer      `json:"customer"`
-	TotalSpendKobo   int64               `json:"total_spend_kobo"`
-	PointsBalance    int64               `json:"points_balance"`
-	TransactionCount int                 `json:"transaction_count"`
-	LineItemsCount   int                 `json:"line_items_count"`
-	LastPurchaseAt   *time.Time          `json:"last_purchase_at"`
-	TopItems         []model.TopItem     `json:"top_items"`
-	RecentPoints     []model.PointsEntry `json:"recent_points"`
+	Customer         model.Customer           `json:"customer"`
+	TotalSpendKobo   int64                    `json:"total_spend_kobo"`
+	PointsBalance    int64                    `json:"points_balance"`
+	TransactionCount int                      `json:"transaction_count"`
+	LineItemsCount   int                      `json:"line_items_count"`
+	LastPurchaseAt   *time.Time               `json:"last_purchase_at"`
+	TopItems         []model.TopItem          `json:"top_items"`
+	RecentPoints     []model.PointsEntry      `json:"recent_points"`
+	Consent          map[string]model.Consent `json:"consent"`
 }

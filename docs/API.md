@@ -109,6 +109,15 @@ curl -s -X POST localhost:8080/api/v1/customers/08012345601/redemptions \
   -d '{"idempotency_key":"'$(uuidgen)'","points":80}'
 ```
 
+## Messages and consent
+
+Every saved sale adds one `transaction.created` row to `outbox_events` in the same database transaction as the sale. A sale that fails leaves no event, and a resent (duplicate) sale adds none. The event holds IDs, the total and the points earned, never a phone number. The messaging service (PL-13) sends from this table.
+
+Customers choose per channel, `whatsapp` or `sms`. A channel never answered counts as no, and nothing is sent without a yes. Every change is kept in `consent_history` with when it happened and where it came from (`till`, `owner` or `inbound_message`).
+
+- `PUT /api/v1/customers/:phone/consent` (till or owner key) with `channel`, `granted` (true or false) and an optional `note`. A till key is saved as `till`, the owner key as `owner`. The same choice again adds no history. The response and the customer summary both have `consent`.
+- `POST /api/v1/messages/inbound` with `provider_message_id`, `channel`, `from` and `text` handles a customer's reply. `STOP` (also `UNSUBSCRIBE`, `END`, `QUIT`, `CANCEL`) turns that channel off at once, and `START` turns it back on. The response `action` is `opted_out`, `opted_in` or `ignored`. The same `provider_message_id` again changes nothing and returns the first action. Only the keyword is stored, never the message text. For now this takes the owner key; PL-13 puts the provider's signed webhook in front of it.
+
 ## Products
 
 Reading is open. Creating and changing products and categories needs the owner key in the `X-OWNER-KEY` header. Those routes answer 401 with a wrong key, and 503 until `OWNER_API_KEY` is set on the server.

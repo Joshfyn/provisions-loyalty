@@ -184,21 +184,30 @@ func (svc *LoyaltyService) syncTransaction(ctx context.Context, raw json.RawMess
 			return fmt.Errorf("create stock movements failed: %w", err)
 		}
 
-		if txn.CustomerID == nil {
-			return nil
+		if txn.CustomerID != nil {
+			pointsAwarded = points.ForPurchase(serverTotal, svc.KoboPerPoint)
 		}
-		pointsAwarded = points.ForPurchase(serverTotal, svc.KoboPerPoint)
-		if pointsAwarded == 0 {
-			return nil
+		if pointsAwarded > 0 {
+			entry := model.LoyaltyEntry{
+				CustomerID:    *txn.CustomerID,
+				TransactionID: txn.ID,
+				PointsDelta:   pointsAwarded,
+				Reason:        model.ReasonPurchase,
+			}
+			if err := entry.CreateLoyaltyEntry(ctx, tx); err != nil {
+				return fmt.Errorf("create loyalty entry failed: %w", err)
+			}
 		}
-		entry := model.LoyaltyEntry{
-			CustomerID:    *txn.CustomerID,
-			TransactionID: txn.ID,
-			PointsDelta:   pointsAwarded,
-			Reason:        model.ReasonPurchase,
-		}
-		if err := entry.CreateLoyaltyEntry(ctx, tx); err != nil {
-			return fmt.Errorf("create loyalty entry failed: %w", err)
+
+		// queued in the same transaction, so a rolled-back sale leaves no event
+		err = model.QueueTransactionCreated(ctx, tx, model.TransactionCreatedPayload{
+			TransactionID:   txn.ID,
+			CustomerID:      txn.CustomerID,
+			TotalAmountKobo: serverTotal,
+			PointsAwarded:   pointsAwarded,
+		})
+		if err != nil {
+			return fmt.Errorf("queue outbox event failed: %w", err)
 		}
 		return nil
 	})

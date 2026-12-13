@@ -24,6 +24,8 @@ const (
 	ReqBodyRedeemPoints           = "redeem_points"
 	ReqBodyAdjustPoints           = "adjust_points"
 	CtxRequestID                  = "request_id"
+	ReqBodySetConsent             = "set_consent"
+	ReqBodyInboundMessage         = "inbound_message"
 )
 
 const MaxSyncBodyBytes = 5 << 20
