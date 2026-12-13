@@ -16,6 +16,8 @@ const (
 	ReqBodyReplaceOrderLines      = "replace_order_lines"
 	ReqBodyStockEvent             = "stock_event"
 	ReqBodyOrderID                = "order_id"
+	ReqBodyExpiringStock          = "expiring_stock"
+	ReqBodyRecordWaste            = "record_waste"
 )
 
 const MaxSyncBodyBytes = 5 << 20

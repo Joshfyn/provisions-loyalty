@@ -28,6 +28,8 @@ func NewLoyaltyRouter(svc *LoyaltyService) *gin.Engine {
 	owner.POST("/products", middleware.ValidateCreateProductRequest, svc.CreateProduct)
 	owner.PATCH("/products/:sku", middleware.ValidateUpdateProductRequest, svc.UpdateProduct)
 	owner.POST("/categories", middleware.ValidateCreateCategoryRequest, svc.CreateCategory)
+	owner.GET("/inventory/expiring", middleware.ValidateExpiringStockRequest, svc.GetExpiringStock)
+	owner.POST("/inventory/waste", middleware.ValidateRecordWasteRequest, svc.RecordWaste)
 
 	owner.GET("/suppliers", svc.GetSuppliers)
 	owner.POST("/suppliers", middleware.ValidateCreateSupplierRequest, svc.CreateSupplier)

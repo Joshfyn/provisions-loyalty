@@ -29,11 +29,7 @@ func (s *StockLevel) setValue() {
 	if s.AverageCost == nil || s.QuantityOnHand <= 0 {
 		return
 	}
-	perPricingUnit := int64(1)
-	if s.UnitType == pricing.UnitTypeWeightGrams {
-		perPricingUnit = pricing.GramsPerKg
-	}
-	s.StockValue = roundDiv(*s.AverageCost*s.QuantityOnHand, perPricingUnit)
+	s.StockValue = roundDiv(*s.AverageCost*s.QuantityOnHand, perPricingUnit(s.UnitType))
 }
 
 func (s *StockLevel) GetStockBySKU(ctx context.Context, db db.DBTX) error {

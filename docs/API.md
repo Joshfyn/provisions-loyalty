@@ -136,7 +136,7 @@ All of these need the owner key. Errors here have a code and a message, for exam
 - `GET /api/v1/purchase-orders/:id` returns the order and its lines.
 - `PUT /api/v1/purchase-orders/:id/lines` replaces the lines. Only drafts can change (`409 order_not_editable`).
 - `POST /api/v1/purchase-orders/:id/order` marks the draft as sent.
-- `POST /api/v1/purchase-orders/:id/receive` with `idempotency_key` and `lines` of `line_id` and `quantity`. Stock goes up by quantity times the pack size, so 20 cartons of 10 kg add 200,000 g. The order becomes `part_received` or `received`. More than is outstanding is `409 over_receipt`. The same key again changes nothing.
+- `POST /api/v1/purchase-orders/:id/receive` with `idempotency_key` and `lines` of `line_id`, `quantity`, and optional `batch_number` and `expiry_date` (`2026-12-20`). Stock goes up by quantity times the pack size, so 20 cartons of 10 kg add 200,000 g. The order becomes `part_received` or `received`. More than is outstanding is `409 over_receipt`. The same key again changes nothing.
 - `POST /api/v1/purchase-orders/:id/returns` takes the same body, with an optional `reason` per line, and takes stock out. More than was received is `409 over_return`.
 
 Each delivery updates the product's weighted average cost: per item, or per kg for weighed products, rounded half up to the kobo. Stock below zero counts as none when working this out.
@@ -146,3 +146,12 @@ curl -s -X POST localhost:8080/api/v1/purchase-orders/$PO/receive \
   -H "X-OWNER-KEY: $OWNER_API_KEY" -H 'Content-Type: application/json' \
   -d '{"idempotency_key":"'$(uuidgen)'","lines":[{"line_id":1,"quantity":20}]}'
 ```
+
+## Expiry and waste
+
+Owner key only.
+
+Every received line is saved as a batch. Stock is treated as sold earliest-expiry first, so what is left sits in the batches that expire last. Batches without an expiry date are treated as the last to go.
+
+- `GET /api/v1/inventory/expiring?days=7` lists batches with stock left that expire within `days` (default 7, up to 90), soonest first. Already expired batches are included with a negative `days_left`. Each has `quantity` (grams or items) and `value_kobo` at the batch's delivery cost, and the response has `total_value_kobo`.
+- `POST /api/v1/inventory/waste` with `idempotency_key`, `sku`, `quantity` (grams for weighed products) and `reason` (`thawed`, `expired` or `damaged`) writes a `wasted` movement. The response has `quantity_delta` and `value_kobo` at average cost. No reason or another reason is `400 validation_error`. The same key again returns the first record and writes nothing.

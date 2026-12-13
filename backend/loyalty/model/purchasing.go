@@ -75,9 +75,11 @@ type NewOrderLine struct {
 
 // LineQuantity is a quantity received or returned against one order line.
 type LineQuantity struct {
-	LineID   int64
-	Quantity int64
-	Reason   *string
+	LineID      int64
+	Quantity    int64
+	Reason      *string
+	BatchNumber *string
+	ExpiryDate  *time.Time
 }
 
 // CreateSupplier saves a new supplier.
@@ -305,6 +307,9 @@ func (po *PurchaseOrder) Receive(ctx context.Context, db db.DBTX, quantities []L
 		if err != nil {
 			return err
 		}
+		if err := addBatch(ctx, db, line, q, baseQuantity, unitCost); err != nil {
+			return err
+		}
 		_, err = db.Exec(ctx, "UPDATE purchase_order_lines SET quantity_received = quantity_received + $2 WHERE id = $1", line.ID, q.Quantity)
 		if err != nil {
 			return err
@@ -381,10 +386,7 @@ func (po *PurchaseOrder) lockLine(ctx context.Context, db db.DBTX, lineID int64)
 // applyReceivedCost folds a delivery into the product's weighted average cost and returns
 // the delivery's own cost per item, or per kilogram for weighed products.
 func applyReceivedCost(ctx context.Context, db db.DBTX, productID int64, unitType pricing.UnitType, baseQuantity, receivedValue int64) (int64, error) {
-	perPricingUnit := int64(1)
-	if unitType == pricing.UnitTypeWeightGrams {
-		perPricingUnit = pricing.GramsPerKg
-	}
+	perUnit := perPricingUnit(unitType)
 
 	var onHand int64
 	var averageCost *int64
@@ -403,10 +405,10 @@ func applyReceivedCost(ctx context.Context, db db.DBTX, productID int64, unitTyp
 		return 0, err
 	}
 
-	deliveryCost := roundDiv(receivedValue*perPricingUnit, baseQuantity)
+	deliveryCost := roundDiv(receivedValue*perUnit, baseQuantity)
 	newAverage := deliveryCost
 	if averageCost != nil && onHand > 0 {
-		newAverage = roundDiv(*averageCost*onHand+receivedValue*perPricingUnit, onHand+baseQuantity)
+		newAverage = roundDiv(*averageCost*onHand+receivedValue*perUnit, onHand+baseQuantity)
 	}
 
 	_, err = db.Exec(ctx, `

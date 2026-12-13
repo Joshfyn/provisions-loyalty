@@ -41,9 +41,11 @@ type ReplaceOrderLinesRequest struct {
 
 // LineQuantityRequest is a quantity against one order line, in the line's own units.
 type LineQuantityRequest struct {
-	LineID   int64   `json:"line_id" binding:"required,gt=0"`
-	Quantity int64   `json:"quantity" binding:"required,gt=0,lte=1000000"`
-	Reason   *string `json:"reason" binding:"omitempty,max=200"`
+	LineID      int64   `json:"line_id" binding:"required,gt=0"`
+	Quantity    int64   `json:"quantity" binding:"required,gt=0,lte=1000000"`
+	Reason      *string `json:"reason" binding:"omitempty,max=200"`
+	BatchNumber *string `json:"batch_number" binding:"omitempty,max=60"`
+	ExpiryDate  *string `json:"expiry_date" binding:"omitempty,datetime=2006-01-02"`
 }
 
 // StockEventRequest is the body for receiving a delivery or returning stock.

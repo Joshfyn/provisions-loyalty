@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/gofrs/uuid"
@@ -36,7 +37,18 @@ func toOrderLines(reqs []dto.OrderLineRequest) []model.NewOrderLine {
 func toLineQuantities(reqs []dto.LineQuantityRequest) []model.LineQuantity {
 	quantities := make([]model.LineQuantity, len(reqs))
 	for i, r := range reqs {
-		quantities[i] = model.LineQuantity{LineID: r.LineID, Quantity: r.Quantity, Reason: r.Reason}
+		quantities[i] = model.LineQuantity{
+			LineID:      r.LineID,
+			Quantity:    r.Quantity,
+			Reason:      r.Reason,
+			BatchNumber: r.BatchNumber,
+		}
+		// format already checked by the binding tag
+		if r.ExpiryDate != nil {
+			if d, err := time.Parse(time.DateOnly, *r.ExpiryDate); err == nil {
+				quantities[i].ExpiryDate = &d
+			}
+		}
 	}
 	return quantities
 }

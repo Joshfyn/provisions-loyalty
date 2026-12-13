@@ -369,6 +369,63 @@ paths:
         "404": { $ref: "#/components/responses/CodedError" }
         "409": { $ref: "#/components/responses/CodedError" }
 
+  /api/v1/inventory/expiring:
+    get:
+      summary: Stock that expires soon, soonest first
+      security: [{ ownerKey: [] }]
+      parameters:
+        - { name: days, in: query, schema: { type: integer, minimum: 0, maximum: 90, default: 7 } }
+      responses:
+        "200":
+          description: Batches with stock left
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  days: { type: integer }
+                  total_value_kobo: { type: integer, format: int64 }
+                  batches: { type: array, items: { $ref: "#/components/schemas/ExpiringBatch" } }
+        "400": { $ref: "#/components/responses/CodedError" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/v1/inventory/waste:
+    post:
+      summary: Record stock thrown away
+      security: [{ ownerKey: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [idempotency_key, sku, quantity, reason]
+              properties:
+                idempotency_key: { type: string, format: uuid }
+                sku: { type: string }
+                quantity: { type: integer, format: int64, minimum: 1, description: Grams for weighed products }
+                reason: { type: string, enum: [thawed, expired, damaged] }
+      responses:
+        "201":
+          description: Saved, or the first record for a repeated key
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id: { type: integer, format: int64 }
+                  idempotency_key: { type: string, format: uuid }
+                  sku: { type: string }
+                  unit_type: { type: string, enum: [unit, weight_grams] }
+                  quantity_delta: { type: integer, format: int64 }
+                  reason: { type: string }
+                  unit_cost_kobo: { type: integer, format: int64, nullable: true }
+                  value_kobo: { type: integer, format: int64 }
+                  created_at: { type: string, format: date-time }
+        "400": { $ref: "#/components/responses/CodedError" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/CodedError" }
+
 components:
   parameters:
     OrderID: { name: id, in: path, required: true, schema: { type: string, format: uuid } }
@@ -794,3 +851,18 @@ components:
               line_id: { type: integer, format: int64 }
               quantity: { type: integer, format: int64, minimum: 1 }
               reason: { type: string, maxLength: 200 }
+              batch_number: { type: string, maxLength: 60, description: Receipts only }
+              expiry_date: { type: string, format: date, description: Receipts only }
+
+    ExpiringBatch:
+      type: object
+      properties:
+        batch_id: { type: integer, format: int64 }
+        sku: { type: string }
+        name: { type: string }
+        unit_type: { type: string, enum: [unit, weight_grams] }
+        batch_number: { type: string, nullable: true }
+        expiry_date: { type: string, format: date }
+        days_left: { type: integer }
+        quantity: { type: integer, format: int64 }
+        value_kobo: { type: integer, format: int64 }
