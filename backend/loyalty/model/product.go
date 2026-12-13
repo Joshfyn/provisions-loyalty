@@ -105,6 +105,36 @@ func (p *Product) GetProductByPLU(ctx context.Context, db db.DBTX, plu string) e
 	return p.GetProductBySKU(ctx, db)
 }
 
+// GetProductsUpdatedSince pages through products by (updated_at, id), delisted ones included.
+func (p *Product) GetProductsUpdatedSince(ctx context.Context, db db.DBTX, since time.Time, afterID int64, limit int) ([]Product, error) {
+	rows, err := db.Query(ctx, "SELECT "+productColumns+productFrom+`
+		WHERE (p.updated_at, p.id) > ($1, $2)
+		ORDER BY p.updated_at, p.id
+		LIMIT $3`, since, afterID, limit)
+	if err != nil {
+		return nil, err
+	}
+	products := []Product{}
+	for rows.Next() {
+		var product Product
+		if err := scanProduct(rows, &product); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		products = append(products, product)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for i := range products {
+		if err := products[i].loadChildren(ctx, db); err != nil {
+			return nil, err
+		}
+	}
+	return products, nil
+}
+
 func (p *Product) loadChildren(ctx context.Context, db db.DBTX) error {
 	p.PackSizes = []PackSize{}
 	rows, err := db.Query(ctx, "SELECT id, name, quantity_or_grams FROM pack_sizes WHERE product_id = $1 ORDER BY quantity_or_grams, name", p.ID)

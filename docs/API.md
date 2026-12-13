@@ -2,6 +2,14 @@
 
 JSON in and out. Errors look like `{"error": "message"}`.
 
+## Keys
+
+- Tills send `X-DEVICE-KEY`. Create one per till with `go run ./create-device -name till-01`.
+- The owner sends `X-OWNER-KEY`, matching `OWNER_API_KEY` on the server.
+- `/health` needs no key. Sync needs a till key. Reading customers, products, categories and stock takes either key. Changing products and categories needs the owner key.
+- A wrong or switched-off key gets 401. A till over its rate limit gets 429 with `Retry-After`. If Redis is down, requests are let through.
+- The `device_id` stored on a sale is the till that sent it.
+
 The full contract is in [openapi.yaml](openapi.yaml). Example sync batches and the shared pricing cases are in [fixtures/](fixtures/).
 
 ## Conventions
@@ -42,7 +50,6 @@ At most `SYNC_MAX_BATCH_SIZE` sales per request (default 500, otherwise `413`).
       "payment_method": "pos_card",
       "total_amount_kobo": 1055000,
       "occurred_at": "2026-12-11T09:14:03+01:00",
-      "device_id": "till-01",
       "items": [
         { "sku": "SEA-MAGGI-STAR", "quantity_or_grams": 2, "unit_price_kobo": 190000 },
         { "sku": "FRZ-CHK-SOFT", "quantity_or_grams": 1500, "unit_price_kobo": 450000 }
@@ -90,6 +97,7 @@ Returns `customer`, `total_spend_kobo`, `points_balance`, `transaction_count`, `
 
 Reading is open. Creating and changing products and categories needs the owner key in the `X-OWNER-KEY` header. Those routes answer 401 with a wrong key, and 503 until `OWNER_API_KEY` is set on the server.
 
+- `GET /api/v1/products?updated_since=...&after_id=...&limit=200` returns products changed after that time, oldest change first, delisted ones included. When there are more, `next` holds the `updated_since` and `after_id` for the next page. Leave `updated_since` out to get everything.
 - `GET /api/v1/products/:sku` returns the product with its category, PLU, barcodes and pack sizes.
 - `GET /api/v1/lookup?barcode=...` or `?plu=...` finds a product. A barcode linked to a pack size also returns that `pack_size`.
 - `POST /api/v1/products` (owner) creates a product:

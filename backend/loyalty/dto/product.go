@@ -1,6 +1,8 @@
 package dto
 
 import (
+	"time"
+
 	"provisions-loyalty/lib/pricing"
 	"provisions-loyalty/loyalty/model"
 )
@@ -52,4 +54,20 @@ type LookupResponse struct {
 type CreateCategoryRequest struct {
 	Name     string `json:"name" binding:"required,max=60"`
 	ParentID *int64 `json:"parent_id"`
+}
+
+type ProductFeedRequest struct {
+	UpdatedSince *time.Time `form:"updated_since" time_format:"2006-01-02T15:04:05Z07:00"`
+	AfterID      int64      `form:"after_id" binding:"omitempty,min=0"`
+	Limit        int        `form:"limit" binding:"omitempty,min=1,max=500"`
+}
+
+type ProductFeedCursor struct {
+	UpdatedSince time.Time `json:"updated_since"`
+	AfterID      int64     `json:"after_id"`
+}
+
+type ProductFeedResponse struct {
+	Products []model.Product    `json:"products"`
+	Next     *ProductFeedCursor `json:"next"`
 }

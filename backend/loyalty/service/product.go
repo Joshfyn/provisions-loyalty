@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"time"
 
 	"provisions-loyalty/loyalty/dto"
 	"provisions-loyalty/loyalty/middleware"
@@ -238,4 +239,27 @@ func (svc *LoyaltyService) CreateCategory(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusCreated, category)
+}
+
+func (svc *LoyaltyService) ListProducts(c *gin.Context) {
+	req := c.MustGet(middleware.ReqBodyProductFeed).(dto.ProductFeedRequest)
+
+	since := time.Time{}
+	if req.UpdatedSince != nil {
+		since = *req.UpdatedSince
+	}
+	var product model.Product
+	products, err := product.GetProductsUpdatedSince(c.Request.Context(), svc.DB, since, req.AfterID, req.Limit)
+	if err != nil {
+		svc.Logger.Errorf(c.Request, "Error listing products: %v", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal server error"})
+		return
+	}
+
+	response := dto.ProductFeedResponse{Products: products}
+	if len(products) == req.Limit {
+		last := products[len(products)-1]
+		response.Next = &dto.ProductFeedCursor{UpdatedSince: last.UpdatedAt, AfterID: last.ID}
+	}
+	c.JSON(http.StatusOK, response)
 }

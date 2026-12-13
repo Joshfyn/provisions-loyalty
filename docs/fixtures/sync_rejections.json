@@ -7,7 +7,6 @@
         "payment_method": "pos_card",
         "total_amount_kobo": 380000,
         "occurred_at": "2026-12-01T09:14:03+01:00",
-        "device_id": "till-01",
         "items": [
           {
             "sku": "SEA-MAGGI-STAR",
@@ -21,7 +20,6 @@
         "payment_method": "pos_card",
         "total_amount_kobo": 100,
         "occurred_at": "2026-12-01T09:14:03+01:00",
-        "device_id": "till-01",
         "items": [
           {
             "sku": "SEA-MAGGI-STAR",
@@ -35,7 +33,6 @@
         "payment_method": "pos_card",
         "total_amount_kobo": 100,
         "occurred_at": "2026-12-01T09:14:03+01:00",
-        "device_id": "till-01",
         "items": [
           {
             "sku": "NOT-IN-CATALOGUE",
@@ -52,7 +49,6 @@
         "payment_method": "pos_card",
         "total_amount_kobo": 380000,
         "occurred_at": "2099-01-01T09:00:00+01:00",
-        "device_id": "till-01",
         "items": [
           {
             "sku": "SEA-MAGGI-STAR",
@@ -66,7 +62,6 @@
         "payment_method": "pos_card",
         "total_amount_kobo": 380000,
         "occurred_at": "2026-12-01T09:14:03+01:00",
-        "device_id": "till-01",
         "items": [
           {
             "sku": "SEA-MAGGI-STAR",

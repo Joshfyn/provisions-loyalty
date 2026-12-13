@@ -14,7 +14,10 @@ import (
 
 	"provisions-loyalty/lib/barcode"
 	"provisions-loyalty/lib/db"
+	"provisions-loyalty/lib/devicekey"
+	"provisions-loyalty/lib/ratelimit"
 	clog "provisions-loyalty/logger"
+	"provisions-loyalty/loyalty/model"
 
 	"github.com/gin-gonic/gin"
 	"github.com/gofrs/uuid"
@@ -30,9 +33,20 @@ const (
 )
 
 var (
-	testPool   *pgxpool.Pool
-	testRouter *gin.Engine
+	testPool      *pgxpool.Pool
+	testRouter    *gin.Engine
+	testDeviceKey string
 )
+
+func newTestRouter(limiter *ratelimit.Limiter) *gin.Engine {
+	return NewLoyaltyRouter(&LoyaltyService{
+		DB:           testPool,
+		Limiter:      limiter,
+		Logger:       *clog.MustNew(ServiceName, ""),
+		KoboPerPoint: 10_000,
+		MaxClockSkew: 5 * time.Minute,
+	})
+}
 
 func TestMain(m *testing.M) {
 	databaseURL := os.Getenv("TEST_DATABASE_URL")
@@ -60,13 +74,18 @@ func TestMain(m *testing.M) {
 		os.Exit(1)
 	}
 
+	testDeviceKey, err = devicekey.New()
+	if err == nil {
+		device := model.Device{Name: "test-" + testDeviceKey[5:15]}
+		err = device.CreateDevice(context.Background(), testPool, devicekey.Hash(testDeviceKey))
+	}
+	if err != nil {
+		fmt.Println("failed to create test device:", err)
+		os.Exit(1)
+	}
+
 	gin.SetMode(gin.TestMode)
-	testRouter = NewLoyaltyRouter(&LoyaltyService{
-		DB:           testPool,
-		Logger:       *clog.MustNew(ServiceName, ""),
-		KoboPerPoint: 10_000,
-		MaxClockSkew: 5 * time.Minute,
-	})
+	testRouter = newTestRouter(nil)
 
 	code := m.Run()
 	testPool.Close()
@@ -104,7 +123,7 @@ func toE164(local string) string {
 
 func doJSON(t *testing.T, method, path string, body any) (int, map[string]any) {
 	t.Helper()
-	return doJSONWith(t, method, path, body, nil)
+	return doJSONWith(t, method, path, body, map[string]string{"X-DEVICE-KEY": testDeviceKey})
 }
 
 func ownerJSON(t *testing.T, method, path string, body any) (int, map[string]any) {
@@ -113,6 +132,11 @@ func ownerJSON(t *testing.T, method, path string, body any) (int, map[string]any
 }
 
 func doJSONWith(t *testing.T, method, path string, body any, headers map[string]string) (int, map[string]any) {
+	t.Helper()
+	return serveJSON(t, testRouter, method, path, body, headers)
+}
+
+func serveJSON(t *testing.T, router *gin.Engine, method, path string, body any, headers map[string]string) (int, map[string]any) {
 	t.Helper()
 	var payload []byte
 	if body != nil {
@@ -128,7 +152,7 @@ func doJSONWith(t *testing.T, method, path string, body any, headers map[string]
 		req.Header.Set(k, v)
 	}
 	rec := httptest.NewRecorder()
-	testRouter.ServeHTTP(rec, req)
+	router.ServeHTTP(rec, req)
 
 	var decoded map[string]any
 	if rec.Body.Len() > 0 {
@@ -151,7 +175,6 @@ func newSale(customerPhone string, total int64, lines ...line) map[string]any {
 		"payment_method":    "pos_card",
 		"total_amount_kobo": total,
 		"occurred_at":       time.Now().Add(-time.Minute).Format(time.RFC3339),
-		"device_id":         "till-test",
 		"items":             lines,
 	}
 	if customerPhone != "" {

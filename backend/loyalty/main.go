@@ -10,6 +10,7 @@ import (
 	"provisions-loyalty/lib/db"
 	"provisions-loyalty/lib/migrate"
 	"provisions-loyalty/lib/points"
+	"provisions-loyalty/lib/ratelimit"
 	clog "provisions-loyalty/logger"
 	"provisions-loyalty/loyalty/service"
 
@@ -22,8 +23,14 @@ func main() {
 		log.Fatal(err)
 	}
 
+	limiter, err := ratelimit.New(os.Getenv("REDIS_URL"), int64(lib.GetEnvInt("RATE_LIMIT_PER_MINUTE", 300)))
+	if err != nil {
+		log.Fatal(err)
+	}
+
 	loyaltyService := service.LoyaltyService{
 		DB:           pool,
+		Limiter:      limiter,
 		Logger:       *clog.MustNew(service.ServiceName, os.Getenv("SENTRY_DSN")),
 		KoboPerPoint: int64(lib.GetEnvInt("LOYALTY_KOBO_PER_POINT", points.DefaultKoboPerPoint)),
 		MaxClockSkew: time.Duration(lib.GetEnvInt("SYNC_MAX_CLOCK_SKEW_SECONDS", 300)) * time.Second,

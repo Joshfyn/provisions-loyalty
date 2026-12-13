@@ -6,6 +6,10 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+
+	"provisions-loyalty/lib/devicekey"
+	"provisions-loyalty/lib/ratelimit"
+	"provisions-loyalty/loyalty/model"
 	"sync"
 	"testing"
 
@@ -143,7 +147,7 @@ func TestSyncTransactions(t *testing.T) {
 		_, err := testPool.Exec(ctx, `
 			CREATE OR REPLACE FUNCTION test_fail_sale() RETURNS trigger LANGUAGE plpgsql AS $$
 			BEGIN
-				IF NEW.device_id = 'till-fail' THEN RAISE EXCEPTION 'forced failure'; END IF;
+				IF NEW.total_amount_kobo = 190001 THEN RAISE EXCEPTION 'forced failure'; END IF;
 				RETURN NEW;
 			END $$;
 			DROP TRIGGER IF EXISTS test_fail_sale ON transactions;
@@ -153,8 +157,7 @@ func TestSyncTransactions(t *testing.T) {
 		}
 		defer testPool.Exec(ctx, "DROP TRIGGER IF EXISTS test_fail_sale ON transactions; DROP FUNCTION IF EXISTS test_fail_sale();")
 
-		broken := newSale("", 1_055_000, standardLines()...)
-		broken["device_id"] = "till-fail"
+		broken := newSale("", 190_001, line{SKU: testUnitSKU, QuantityOrGrams: 1, UnitPriceKobo: 190_001})
 		status, body := syncSales(t, newSale("", 1_055_000, standardLines()...), broken, newSale("", 1_055_000, standardLines()...))
 		if status != http.StatusOK {
 			t.Fatalf("status = %d, want 200", status)
@@ -175,6 +178,72 @@ func TestSyncTransactions(t *testing.T) {
 		id := r["transaction"].(map[string]any)["id"]
 		if n := countRows(t, "SELECT COUNT(*) FROM transaction_items WHERE transaction_id = $1 AND price_mismatch AND catalogue_price_kobo = 450000", id); n != 1 {
 			t.Fatalf("flagged lines = %d, want 1", n)
+		}
+	})
+
+	t.Run("needs a valid device key", func(t *testing.T) {
+		sale := newSale("", 1_055_000, standardLines()...)
+		for _, headers := range []map[string]string{nil, {"X-DEVICE-KEY": "till_wrong"}} {
+			if status, _ := doJSONWith(t, http.MethodPost, "/api/v1/transactions/sync", map[string]any{"transactions": []any{sale}}, headers); status != http.StatusUnauthorized {
+				t.Fatalf("headers %v: status = %d, want 401", headers, status)
+			}
+		}
+	})
+
+	t.Run("switched-off till is refused on its next request", func(t *testing.T) {
+		key, _ := devicekey.New()
+		device := model.Device{Name: "off-" + key[5:15]}
+		if err := device.CreateDevice(context.Background(), testPool, devicekey.Hash(key)); err != nil {
+			t.Fatal(err)
+		}
+		headers := map[string]string{"X-DEVICE-KEY": key}
+		sync := func() int {
+			status, _ := doJSONWith(t, http.MethodPost, "/api/v1/transactions/sync", map[string]any{"transactions": []any{newSale("", 1_055_000, standardLines()...)}}, headers)
+			return status
+		}
+		if s := sync(); s != http.StatusOK {
+			t.Fatalf("before = %d, want 200", s)
+		}
+		device.SetDeviceActive(context.Background(), testPool, false)
+		if s := sync(); s != http.StatusUnauthorized {
+			t.Fatalf("after = %d, want 401", s)
+		}
+	})
+
+	t.Run("device on the sale is the authenticated till", func(t *testing.T) {
+		sale := newSale("", 1_055_000, standardLines()...)
+		sale["device_id"] = "fake"
+		_, body := syncSales(t, sale)
+		if got := result(t, body, 0)["transaction"].(map[string]any)["device_id"]; got == "fake" || got == nil {
+			t.Fatalf("device_id = %v, want the till's id", got)
+		}
+	})
+
+	t.Run("too many requests from one till get 429", func(t *testing.T) {
+		redisURL := os.Getenv("TEST_REDIS_URL")
+		if redisURL == "" {
+			t.Skip("TEST_REDIS_URL not set")
+		}
+		limiter, _ := ratelimit.New(redisURL, 2)
+		router := newTestRouter(limiter)
+		body := map[string]any{"transactions": []any{newSale("", 1_055_000, standardLines()...)}}
+		headers := map[string]string{"X-DEVICE-KEY": testDeviceKey}
+		var status int
+		for i := 0; i < 3; i++ {
+			status, _ = serveJSON(t, router, http.MethodPost, "/api/v1/transactions/sync", body, headers)
+		}
+		if status != http.StatusTooManyRequests {
+			t.Fatalf("third request = %d, want 429", status)
+		}
+	})
+
+	t.Run("sale goes through when Redis is down", func(t *testing.T) {
+		limiter, _ := ratelimit.New("redis://127.0.0.1:1", 2)
+		router := newTestRouter(limiter)
+		status, body := serveJSON(t, router, http.MethodPost, "/api/v1/transactions/sync",
+			map[string]any{"transactions": []any{newSale("", 1_055_000, standardLines()...)}}, map[string]string{"X-DEVICE-KEY": testDeviceKey})
+		if status != http.StatusOK || result(t, body, 0)["status"] != "created" {
+			t.Fatalf("sync = %d %v, want created", status, body)
 		}
 	})
 

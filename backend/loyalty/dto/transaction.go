@@ -44,7 +44,6 @@ type SyncTransaction struct {
 	PaymentMethod   model.PaymentMethod `json:"payment_method" binding:"required,oneof=pos_card bank_transfer cash"`
 	TotalAmountKobo int64               `json:"total_amount_kobo" binding:"gte=0"`
 	OccurredAt      time.Time           `json:"occurred_at" binding:"required"`
-	DeviceID        *string             `json:"device_id" binding:"omitempty,max=64"`
 	Items           []SyncItem          `json:"items" binding:"required,min=1,max=200,dive"`
 }
 

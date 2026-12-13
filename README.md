@@ -41,6 +41,8 @@ source env.sh
 
 `OWNER_API_KEY` is the key the owner sends as `X-OWNER-KEY` to add or change products. Set your own value. Until it is set, those routes answer 503.
 
+`REDIS_URL` is optional. With it, each till is limited to `RATE_LIMIT_PER_MINUTE` requests. Leave it empty to run without Redis.
+
 ## 4. Run the loyalty service
 
 ```bash
@@ -53,6 +55,18 @@ The API runs on `http://localhost:8080`.
 ```bash
 curl -s localhost:8080/health
 ```
+
+## Add a till
+
+Every till needs its own key. The key is shown once, so enter it on the till straight away:
+
+```bash
+cd backend
+go run ./create-device -name till-01
+go run ./create-device -name till-01 -off
+```
+
+`-off` switches a till off, and `-on` switches it back on.
 
 ## Import your item list
 

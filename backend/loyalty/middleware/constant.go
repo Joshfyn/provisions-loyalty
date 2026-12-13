@@ -9,6 +9,8 @@ const (
 	ReqBodyLookup                 = "lookup"
 	ReqBodyCreateCategory         = "create_category"
 	ReqBodyListStock              = "list_stock"
+	ReqBodyProductFeed            = "product_feed"
+	CtxDevice                     = "device"
 )
 
 const MaxSyncBodyBytes = 5 << 20

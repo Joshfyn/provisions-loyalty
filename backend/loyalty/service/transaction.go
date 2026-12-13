@@ -25,6 +25,8 @@ var errDuplicateSale = errors.New("sale already synced")
 
 func (svc *LoyaltyService) SyncTransactions(c *gin.Context) {
 	req := c.MustGet(middleware.ReqBodySyncTransactions).(dto.SyncTransactionsRequest)
+	device := c.MustGet(middleware.CtxDevice).(model.Device)
+	deviceID := device.ID.String()
 	now := time.Now()
 
 	response := dto.SyncTransactionsResponse{
@@ -32,7 +34,7 @@ func (svc *LoyaltyService) SyncTransactions(c *gin.Context) {
 		Summary: dto.SyncSummary{Received: len(req.Transactions)},
 	}
 	for _, raw := range req.Transactions {
-		result, err := svc.syncTransaction(c.Request.Context(), raw, now)
+		result, err := svc.syncTransaction(c.Request.Context(), raw, deviceID, now)
 		if err != nil {
 			svc.Logger.Errorf(c.Request, "Error syncing transaction: %v", err)
 			result = failed(rawIdempotencyKey(raw))
@@ -54,7 +56,7 @@ func (svc *LoyaltyService) SyncTransactions(c *gin.Context) {
 	c.JSON(http.StatusOK, response)
 }
 
-func (svc *LoyaltyService) syncTransaction(ctx context.Context, raw json.RawMessage, now time.Time) (dto.SyncResult, error) {
+func (svc *LoyaltyService) syncTransaction(ctx context.Context, raw json.RawMessage, deviceID string, now time.Time) (dto.SyncResult, error) {
 	var sale dto.SyncTransaction
 	if err := json.Unmarshal(raw, &sale); err != nil {
 		return rejected(rawIdempotencyKey(raw), dto.RejectValidation, "transaction payload is invalid", err.Error()), nil
@@ -155,7 +157,7 @@ func (svc *LoyaltyService) syncTransaction(ctx context.Context, raw json.RawMess
 
 	txn.TotalAmountKobo = serverTotal
 	txn.PaymentMethod = sale.PaymentMethod
-	txn.DeviceID = sale.DeviceID
+	txn.DeviceID = &deviceID
 	txn.OccurredAt = sale.OccurredAt
 
 	var pointsAwarded int64

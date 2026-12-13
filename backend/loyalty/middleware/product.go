@@ -122,3 +122,17 @@ func ValidateCreateCategoryRequest(c *gin.Context) {
 	c.Set(ReqBodyCreateCategory, req)
 	c.Next()
 }
+
+func ValidateProductFeedRequest(c *gin.Context) {
+	req := dto.ProductFeedRequest{}
+	if err := c.ShouldBindQuery(&req); err != nil {
+		c.AbortWithStatusJSON(http.StatusBadRequest, gin.H{"error": "updated_since must be an RFC 3339 time, limit 1 to 500"})
+		return
+	}
+	if req.Limit == 0 {
+		req.Limit = 200
+	}
+
+	c.Set(ReqBodyProductFeed, req)
+	c.Next()
+}

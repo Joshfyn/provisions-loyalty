@@ -7,7 +7,6 @@
         "payment_method": "pos_card",
         "total_amount_kobo": 1055000,
         "occurred_at": "2026-12-01T09:14:03+01:00",
-        "device_id": "till-01",
         "items": [
           {
             "sku": "SEA-MAGGI-STAR",

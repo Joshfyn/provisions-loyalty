@@ -2,7 +2,10 @@ package service
 
 import (
 	"net/http"
+	"net/url"
+	"strconv"
 	"testing"
+	"time"
 
 	"provisions-loyalty/lib/barcode"
 )
@@ -168,6 +171,51 @@ func TestCreateCategory(t *testing.T) {
 	t.Run("missing parent is 400", func(t *testing.T) {
 		if status, _ := ownerJSON(t, http.MethodPost, "/api/v1/categories", map[string]any{"name": randomSKU(), "parent_id": 999_999_999}); status != http.StatusBadRequest {
 			t.Fatalf("status = %d, want 400", status)
+		}
+	})
+}
+
+func TestListProducts(t *testing.T) {
+	requireDB(t)
+
+	t.Run("returns only products changed since the given time, delisted included", func(t *testing.T) {
+		old := randomSKU()
+		createTestProduct(t, map[string]any{"sku": old, "name": "x", "category": "test", "unit_type": "unit"})
+		time.Sleep(1100 * time.Millisecond)
+		since := time.Now().Add(-500 * time.Millisecond).UTC().Format(time.RFC3339Nano)
+
+		changed := randomSKU()
+		createTestProduct(t, map[string]any{"sku": changed, "name": "x", "category": "test", "unit_type": "unit", "barcodes": []map[string]any{{"code": randomGTIN()}}})
+		ownerJSON(t, http.MethodPatch, "/api/v1/products/"+changed, map[string]any{"is_active": false})
+
+		status, body := doJSON(t, http.MethodGet, "/api/v1/products?limit=500&updated_since="+url.QueryEscape(since), nil)
+		if status != http.StatusOK {
+			t.Fatalf("status = %d %v", status, body)
+		}
+		var found map[string]any
+		for _, p := range body["products"].([]any) {
+			product := p.(map[string]any)
+			if product["sku"] == old {
+				t.Fatalf("unchanged product %s was returned", old)
+			}
+			if product["sku"] == changed {
+				found = product
+			}
+		}
+		if found == nil || found["is_active"] != false || len(found["barcodes"].([]any)) != 1 {
+			t.Fatalf("changed product = %v, want delisted with its barcode", found)
+		}
+	})
+
+	t.Run("pages with a cursor", func(t *testing.T) {
+		_, first := doJSON(t, http.MethodGet, "/api/v1/products?limit=1", nil)
+		next := first["next"].(map[string]any)
+		q := url.Values{"limit": {"1"}, "updated_since": {next["updated_since"].(string)}, "after_id": {strconv.FormatFloat(next["after_id"].(float64), 'f', 0, 64)}}
+		_, second := doJSON(t, http.MethodGet, "/api/v1/products?"+q.Encode(), nil)
+		a := first["products"].([]any)[0].(map[string]any)["id"]
+		b := second["products"].([]any)[0].(map[string]any)["id"]
+		if a == b {
+			t.Fatalf("second page repeated product %v", a)
 		}
 	})
 }
