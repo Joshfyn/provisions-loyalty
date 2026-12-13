@@ -634,6 +634,35 @@ paths:
                   segments_changed: { type: integer }
         "401": { $ref: "#/components/responses/Unauthorized" }
 
+  /api/v1/analytics/product-pairs:
+    get:
+      summary: Items often bought together in the last 90 days
+      security: [{ ownerKey: [] }]
+      parameters:
+        - { name: min_baskets, in: query, schema: { type: integer, minimum: 20, default: 20 } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 50 } }
+      responses:
+        "200":
+          description: Pairs, most above chance first
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  pairs:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        sku_a: { type: string }
+                        name_a: { type: string }
+                        sku_b: { type: string }
+                        name_b: { type: string }
+                        baskets: { type: integer, format: int64 }
+                        lift: { type: number }
+        "400": { $ref: "#/components/responses/CodedError" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
   /api/v1/analytics/at-risk:
     get:
       summary: Regulars who have stopped coming, as of the last refresh
@@ -896,6 +925,7 @@ components:
           description: Latest point changes, newest first
           items: { $ref: "#/components/schemas/PointsEntry" }
         consent: { $ref: "#/components/schemas/ConsentByChannel" }
+        bulk_tier: { type: string, nullable: true, description: Bulk-price tier from the last nightly refresh }
 
     SyncItem:
       type: object

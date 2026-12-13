@@ -40,7 +40,7 @@ Code written from PL-20 on also follows the school-invoice rules below. Older co
 
 ## Tests
 
-- Only critical test cases. No bulky tests and no repeats of the same check.
+- Only critical test cases: the core behaviour and each acceptance criterion, so tests stay quick to review. No bulky tests and no repeats of the same check.
 - New tests use testify. API tests are methods on the `TestSuiteData` suite (run by the single `TestRun`), one method per endpoint, in a file that mirrors the service file.
 - Tests are table-driven with `name`, `args`, `expected` and optional `beforeTest` / `expectedFn` hooks, each run with `ts.Run`.
 - Only external clients are mocked, with mockery mocks created by `mockX.NewIName(t)` so expectations are checked automatically.
