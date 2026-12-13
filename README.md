@@ -56,6 +56,23 @@ The API runs on `http://localhost:8080`.
 curl -s localhost:8080/health
 ```
 
+## Refresh customers every night
+
+Customer stats, segments and the at-risk list come from a nightly job. Run it once by hand:
+
+```bash
+cd backend
+go run ./refresh-customers
+```
+
+To run it every night at 02:00, add a cron line (`crontab -e`), changing the path to your copy:
+
+```
+0 2 * * * cd /path/to/provisions-loyalty/backend && DATABASE_URL=... go run ./refresh-customers
+```
+
+The owner can also run it at any time with `POST /api/v1/analytics/refresh`.
+
 ## Run the messaging service
 
 The engagement service turns each sale into a receipt message and sends it by WhatsApp, falling back to SMS, to customers who agreed. In another terminal:

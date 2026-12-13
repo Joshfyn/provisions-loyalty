@@ -52,9 +52,11 @@ LEFT JOIN pack_sizes ps ON ps.product_id = p.id AND ps.name = v.pack;
 INSERT INTO customers (id, phone_number, full_name, segment, created_at) VALUES
   ('11111111-1111-4111-8111-111111111111', '+2348012345601', 'Sample Household 1', 'household',    now() - interval '120 days'),
   ('22222222-2222-4222-8222-222222222222', '+2348012345602', 'Sample Household 2', 'household',    now() - interval '75 days'),
-  ('33333333-3333-4333-8333-333333333333', '+2348012345603', 'Sample Caterer 1',   'commercial',  now() - interval '200 days'),
-  ('44444444-4444-4444-8444-444444444444', '+2348012345604', 'Sample Caterer 2',   'commercial',   now() - interval '160 days'),
+  ('33333333-3333-4333-8333-333333333333', '+2348012345603', 'Sample Caterer 1',   'unclassified', now() - interval '200 days'),
+  ('44444444-4444-4444-8444-444444444444', '+2348012345604', 'Sample Caterer 2',   'unclassified', now() - interval '160 days'),
   ('55555555-5555-4555-8555-555555555555', '+2348012345605', NULL,                 'unclassified', now() - interval '3 days');
+
+UPDATE customers SET segment_source = 'manual' WHERE segment <> 'unclassified';
 
 CREATE TEMP TABLE seed_sales (
     idempotency_key UUID,

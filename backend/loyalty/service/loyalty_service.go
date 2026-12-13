@@ -5,6 +5,7 @@ import (
 
 	"provisions-loyalty/lib/ratelimit"
 	clog "provisions-loyalty/logger"
+	"provisions-loyalty/loyalty/model"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -16,6 +17,7 @@ const (
 type LoyaltyService struct {
 	DB           *pgxpool.Pool
 	Limiter      ratelimit.ILimiter
+	SegmentRule  model.SegmentRule
 	Logger       clog.Clog
 	KoboPerPoint int64
 	MaxClockSkew time.Duration

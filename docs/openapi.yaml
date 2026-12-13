@@ -619,6 +619,68 @@ paths:
         "400": { $ref: "#/components/responses/CodedError" }
         "401": { $ref: "#/components/responses/Unauthorized" }
 
+  /api/v1/analytics/refresh:
+    post:
+      summary: Run the nightly customer refresh now
+      security: [{ ownerKey: [] }]
+      responses:
+        "200":
+          description: Refreshed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  segments_changed: { type: integer }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/v1/analytics/at-risk:
+    get:
+      summary: Regulars who have stopped coming, as of the last refresh
+      security: [{ ownerKey: [] }]
+      parameters:
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 100 } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+      responses:
+        "200":
+          description: At-risk customers, highest 90-day spend first
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  customers: { type: array, items: { $ref: "#/components/schemas/CustomerStats" } }
+        "400": { $ref: "#/components/responses/CodedError" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/v1/customers/{phone}/segment:
+    put:
+      summary: Set a customer's segment by hand, or hand it back to the rule
+      security: [{ ownerKey: [] }]
+      parameters:
+        - { name: phone, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [segment]
+              properties:
+                segment: { type: string, enum: [household, commercial, auto] }
+      responses:
+        "200":
+          description: The customer
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  customer: { $ref: "#/components/schemas/Customer" }
+        "400": { $ref: "#/components/responses/CodedError" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/CodedError" }
+
 components:
   parameters:
     CountID: { name: id, in: path, required: true, schema: { type: string, format: uuid } }
@@ -1119,3 +1181,21 @@ components:
       properties:
         whatsapp: { $ref: "#/components/schemas/Consent" }
         sms: { $ref: "#/components/schemas/Consent" }
+
+    CustomerStats:
+      type: object
+      properties:
+        customer_id: { type: string, format: uuid }
+        phone_number: { type: string }
+        full_name: { type: string, nullable: true }
+        segment: { type: string, enum: [household, commercial, unclassified] }
+        last_visit_at: { type: string, format: date-time, nullable: true }
+        days_since_last_visit: { type: integer, nullable: true }
+        usual_gap_days: { type: number, nullable: true }
+        visit_days_total: { type: integer }
+        visits_30d: { type: integer }
+        visits_90d: { type: integer }
+        spend_30d_kobo: { type: integer, format: int64 }
+        spend_90d_kobo: { type: integer, format: int64 }
+        spend_total_kobo: { type: integer, format: int64 }
+        at_risk: { type: boolean }

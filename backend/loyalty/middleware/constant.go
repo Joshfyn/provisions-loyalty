@@ -26,6 +26,8 @@ const (
 	CtxRequestID                  = "request_id"
 	ReqBodySetConsent             = "set_consent"
 	ReqBodyInboundMessage         = "inbound_message"
+	ReqBodySetSegment             = "set_segment"
+	ReqBodyAtRisk                 = "at_risk"
 )
 
 const MaxSyncBodyBytes = 5 << 20

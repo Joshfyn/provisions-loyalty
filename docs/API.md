@@ -118,6 +118,19 @@ Customers choose per channel, `whatsapp` or `sms`. A channel never answered coun
 - `PUT /api/v1/customers/:phone/consent` (till or owner key) with `channel`, `granted` (true or false) and an optional `note`. A till key is saved as `till`, the owner key as `owner`. The same choice again adds no history. The response and the customer summary both have `consent`.
 - `POST /api/v1/messages/inbound` with `provider_message_id`, `channel`, `from` and `text` handles a customer's reply. `STOP` (also `UNSUBSCRIBE`, `END`, `QUIT`, `CANCEL`) turns that channel off at once, and `START` turns it back on. The response `action` is `opted_out`, `opted_in` or `ignored`. The same `provider_message_id` again changes nothing and returns the first action. Only the keyword is stored, never the message text. WhatsApp replies also arrive through the engagement service's signed webhook (below); this route stays for the owner and for testing.
 
+## Segments and customers who stopped coming
+
+A nightly job works out, for each customer: last visit, visits and spend in the last 30 and 90 days and in total, and their usual gap between visit days. A visit is a sale; gaps use Lagos calendar days, so two sales on one day are one visit day. Results are in `customer_stats`.
+
+- **Segments.** Customers who visited in the last 90 days are sorted by a rule: `commercial` when their average sale is at least `SEGMENT_COMMERCIAL_MIN_AVG_BASKET_KOBO` (default 10,000,000, which is ₦100,000) or their average weighed goods per visit is at least `SEGMENT_COMMERCIAL_MIN_AVG_GRAMS` (default 10,000 g); otherwise `household`. A segment set by hand is never changed by the rule.
+- **At risk.** A customer with at least 3 visit days is at risk when the time since their last visit is more than twice their usual gap. Someone who came every 7 days and then not for 20 days is at risk.
+
+Owner key only:
+
+- `POST /api/v1/analytics/refresh` runs the nightly job now and returns `segments_changed`.
+- `GET /api/v1/analytics/at-risk?limit=100&offset=0` lists at-risk customers from the last run, highest 90-day spend first, with `phone_number`, `full_name`, `segment`, `last_visit_at`, `days_since_last_visit`, `usual_gap_days`, visits and spend.
+- `PUT /api/v1/customers/:phone/segment` with `segment` set to `household` or `commercial` sets it by hand. `auto` hands the customer back to the rule.
+
 ## Products
 
 Reading is open. Creating and changing products and categories needs the owner key in the `X-OWNER-KEY` header. Those routes answer 401 with a wrong key, and 503 until `OWNER_API_KEY` is set on the server.
