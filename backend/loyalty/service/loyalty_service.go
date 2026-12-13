@@ -18,6 +18,7 @@ type LoyaltyService struct {
 	DB           *pgxpool.Pool
 	Limiter      ratelimit.ILimiter
 	SegmentRule  model.SegmentRule
+	BulkTiers    []model.BulkTier
 	Logger       clog.Clog
 	KoboPerPoint int64
 	MaxClockSkew time.Duration

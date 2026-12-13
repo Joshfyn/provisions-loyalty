@@ -36,6 +36,7 @@ func NewLoyaltyRouter(svc *LoyaltyService) *gin.Engine {
 	owner.PUT("/customers/:phone/segment", middleware.ValidateSetSegmentRequest, svc.SetSegment)
 	owner.GET("/analytics/at-risk", middleware.ValidateAtRiskRequest, svc.GetAtRiskCustomers)
 	owner.POST("/analytics/refresh", svc.RefreshCustomerStats)
+	owner.GET("/analytics/product-pairs", middleware.ValidateProductPairsRequest, svc.GetProductPairs)
 	owner.PUT("/products/:sku/reorder", middleware.ValidateSetReorderSettingsRequest, svc.SetReorderSettings)
 	owner.GET("/reorder-suggestions", svc.GetReorderSuggestions)
 	owner.POST("/reorder-suggestions/build", svc.BuildReorderSuggestions)

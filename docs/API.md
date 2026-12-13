@@ -131,6 +131,10 @@ Owner key only:
 - `GET /api/v1/analytics/at-risk?limit=100&offset=0` lists at-risk customers from the last run, highest 90-day spend first, with `phone_number`, `full_name`, `segment`, `last_visit_at`, `days_since_last_visit`, `usual_gap_days`, visits and spend.
 - `PUT /api/v1/customers/:phone/segment` with `segment` set to `household` or `commercial` sets it by hand. `auto` hands the customer back to the rule.
 
+**Bulk-price tiers.** The same nightly job gives each commercial customer the highest tier their last-30-days spend reaches. Tiers are set with `BULK_TIERS` as `name:min_kobo` pairs; the default is `silver:50000000,gold:150000000` (₦500,000 and ₦1,500,000). Other customers have no tier. The customer summary shows `bulk_tier`.
+
+**Bought together.** `GET /api/v1/analytics/product-pairs?limit=50` lists pairs of items in the same sale over the last 90 days, ranked by `lift`: how many times more often they are bought together than chance (both × all sales ÷ (A × B)). Pairs in fewer than 20 sales are left out; `min_baskets` can raise that floor but not lower it.
+
 ## Low stock and reordering
 
 Owner key only. Quantities are grams for weighed items and items for the rest.

@@ -30,4 +30,5 @@ type CustomerSummaryResponse struct {
 	TopItems         []model.TopItem          `json:"top_items"`
 	RecentPoints     []model.PointsEntry      `json:"recent_points"`
 	Consent          map[string]model.Consent `json:"consent"`
+	BulkTier         *string                  `json:"bulk_tier"`
 }

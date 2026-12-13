@@ -232,10 +232,14 @@ func GetAtRiskCustomers(ctx context.Context, db db.DBTX, limit, offset int) ([]C
 	return list, rows.Err()
 }
 
-// RefreshAndClassify runs the nightly job: stats first, then segments from them.
-func RefreshAndClassify(ctx context.Context, db db.DBTX, now time.Time, rule SegmentRule) (int64, error) {
+// RefreshAndClassify runs the nightly job: stats first, then segments, then bulk tiers from both.
+func RefreshAndClassify(ctx context.Context, db db.DBTX, now time.Time, rule SegmentRule, tiers []BulkTier) (int64, error) {
 	if err := RefreshCustomerStats(ctx, db, now); err != nil {
 		return 0, err
 	}
-	return ClassifySegments(ctx, db, rule)
+	changed, err := ClassifySegments(ctx, db, rule)
+	if err != nil {
+		return 0, err
+	}
+	return changed, AssignBulkTiers(ctx, db, tiers)
 }

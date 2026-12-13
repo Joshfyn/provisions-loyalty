@@ -21,6 +21,27 @@ func (svc *LoyaltyService) segmentRule() model.SegmentRule {
 	return svc.SegmentRule
 }
 
+// bulkTiers returns the configured tiers, or the defaults when none are set.
+func (svc *LoyaltyService) bulkTiers() []model.BulkTier {
+	if len(svc.BulkTiers) == 0 {
+		return model.DefaultBulkTiers
+	}
+	return svc.BulkTiers
+}
+
+// GetProductPairs lists items often bought together in the last 90 days, most above chance first.
+func (svc *LoyaltyService) GetProductPairs(c *gin.Context) {
+	req := c.MustGet(middleware.ReqBodyProductPairs).(dto.ProductPairsRequest)
+
+	pairs, err := model.GetProductPairs(c.Request.Context(), svc.DB, req.MinBaskets, req.Limit)
+	if err != nil {
+		svc.Logger.Errorf(c.Request, "GetProductPairs failed to list: %v", err)
+		respondWithError(c, http.StatusInternalServerError, dto.CodeInternal, "internal server error")
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"pairs": pairs})
+}
+
 // RefreshCustomerStats runs the nightly refresh now and returns how many customers changed segment.
 func (svc *LoyaltyService) RefreshCustomerStats(c *gin.Context) {
 	ctx := c.Request.Context()
@@ -28,7 +49,7 @@ func (svc *LoyaltyService) RefreshCustomerStats(c *gin.Context) {
 	var changed int64
 	err := pgx.BeginFunc(ctx, svc.DB, func(tx pgx.Tx) error {
 		var err error
-		changed, err = model.RefreshAndClassify(ctx, tx, time.Now(), svc.segmentRule())
+		changed, err = model.RefreshAndClassify(ctx, tx, time.Now(), svc.segmentRule(), svc.bulkTiers())
 		return err
 	})
 	if err != nil {

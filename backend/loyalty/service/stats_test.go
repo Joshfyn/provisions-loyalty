@@ -18,11 +18,16 @@ type visit struct {
 
 // customerWithVisits creates a customer with the given past sales and returns their ID and local phone.
 func (ts *TestSuiteData) customerWithVisits(visits ...visit) (uuid.UUID, string) {
-	ctx := context.Background()
 	local := ts.newCustomerWithPoints(0)
 	var customerID uuid.UUID
-	ts.Require().NoError(testPool.QueryRow(ctx, "SELECT id FROM customers WHERE phone_number = $1", toE164(local)).Scan(&customerID))
+	ts.Require().NoError(testPool.QueryRow(context.Background(), "SELECT id FROM customers WHERE phone_number = $1", toE164(local)).Scan(&customerID))
+	ts.addVisit(customerID, visits...)
+	return customerID, local
+}
 
+// addVisit records past sales for a customer.
+func (ts *TestSuiteData) addVisit(customerID uuid.UUID, visits ...visit) {
+	ctx := context.Background()
 	for _, v := range visits {
 		var txnID uuid.UUID
 		err := testPool.QueryRow(ctx, `
@@ -48,7 +53,6 @@ func (ts *TestSuiteData) customerWithVisits(visits ...visit) (uuid.UUID, string)
 			ts.Require().NoError(err)
 		}
 	}
-	return customerID, local
 }
 
 func (ts *TestSuiteData) refreshStats() {
@@ -108,6 +112,16 @@ func (ts *TestSuiteData) TestRefreshCustomerStats() {
 			Visits30: got.Visits30, Visits90: got.Visits90, VisitAll: got.VisitAll,
 			Spend30: got.Spend30, Spend90: got.Spend90, SpendAll: got.SpendAll,
 		})
+	})
+
+	ts.Run("a caterer's bulk tier changes as monthly spend crosses a threshold, and shows in the summary", func() {
+		customerID, local := ts.customerWithVisits(visit{daysAgo: 5, total: 60_000_000})
+		ts.refreshStats()
+		ts.Equal("silver", ts.balanceOf(local)["bulk_tier"], "₦600,000 this month")
+
+		ts.addVisit(customerID, visit{daysAgo: 2, total: 100_000_000})
+		ts.refreshStats()
+		ts.Equal("gold", ts.balanceOf(local)["bulk_tier"], "₦1,600,000 this month")
 	})
 
 	type args struct {
@@ -269,6 +283,64 @@ func (ts *TestSuiteData) TestSetSegment() {
 			ts.refreshStats()
 			segment, _ := ts.segmentOf(customerID)
 			ts.Equal(tt.expected.segment, segment)
+		})
+	}
+}
+
+// basketsWith records sales that each contain both products.
+func (ts *TestSuiteData) basketsWith(skuA, skuB string, count int) {
+	_, err := testPool.Exec(context.Background(), `
+		WITH t AS (
+		    INSERT INTO transactions (idempotency_key, total_amount_kobo, payment_method, occurred_at)
+		    SELECT      gen_random_uuid(), 200, 'cash', now() - interval '1 day'
+		    FROM        generate_series(1, $3)
+		    RETURNING   id
+		)
+		INSERT INTO transaction_items (transaction_id, product_id, quantity_or_grams, unit_price_kobo, line_total_kobo)
+		SELECT      t.id, p.id, 1, 100, 100
+		FROM        t, products p
+		WHERE       p.sku IN ($1, $2)`,
+		skuA,
+		skuB,
+		count,
+	)
+	ts.Require().NoError(err)
+}
+
+func (ts *TestSuiteData) TestGetProductPairs() {
+	tests := []struct {
+		name     string
+		baskets  int
+		expected bool
+	}{
+		{name: "a pair in 30 baskets is at the top", baskets: 30, expected: true},
+		{name: "a pair in fewer than 20 baskets is left out", baskets: 19, expected: false},
+	}
+
+	for _, tt := range tests {
+		ts.Run(tt.name, func() {
+			chicken, maggi := ts.newWeighedProduct(), ts.newUnitProduct()
+			ts.basketsWith(chicken, maggi, tt.baskets)
+
+			w := ts.doRequest(http.MethodGet, "/api/v1/analytics/product-pairs?limit=500", nil)
+			ts.Require().Equal(http.StatusOK, w.Code, w.Body.String())
+			pairs := ts.decode(w)["pairs"].([]interface{})
+
+			var found map[string]interface{}
+			for _, raw := range pairs {
+				p := raw.(map[string]interface{})
+				if (p["sku_a"] == chicken && p["sku_b"] == maggi) || (p["sku_a"] == maggi && p["sku_b"] == chicken) {
+					found = p
+				}
+			}
+			if !tt.expected {
+				ts.Nil(found)
+				return
+			}
+			ts.Require().NotNil(found)
+			ts.EqualValues(tt.baskets, found["baskets"])
+			// near the top: no pair is further above chance
+			ts.Equal(pairs[0].(map[string]interface{})["lift"], found["lift"])
 		})
 	}
 }

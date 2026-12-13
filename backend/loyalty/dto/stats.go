@@ -11,3 +11,9 @@ type AtRiskRequest struct {
 	Limit  int `form:"limit" binding:"omitempty,min=1,max=500"`
 	Offset int `form:"offset" binding:"omitempty,min=0"`
 }
+
+// ProductPairsRequest sets the smallest pair count shown, 20 by default, and how many pairs to return.
+type ProductPairsRequest struct {
+	MinBaskets int `form:"min_baskets" binding:"omitempty,min=20,max=100000"`
+	Limit      int `form:"limit" binding:"omitempty,min=1,max=500"`
+}

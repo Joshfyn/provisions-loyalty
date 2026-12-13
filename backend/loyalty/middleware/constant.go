@@ -30,6 +30,7 @@ const (
 	ReqBodyAtRisk                 = "at_risk"
 	ReqBodySetReorderSettings     = "set_reorder_settings"
 	ReqBodySuggestionID           = "suggestion_id"
+	ReqBodyProductPairs           = "product_pairs"
 )
 
 const MaxSyncBodyBytes = 5 << 20
