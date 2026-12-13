@@ -155,3 +155,15 @@ Every received line is saved as a batch. Stock is treated as sold earliest-expir
 
 - `GET /api/v1/inventory/expiring?days=7` lists batches with stock left that expire within `days` (default 7, up to 90), soonest first. Already expired batches are included with a negative `days_left`. Each has `quantity` (grams or items) and `value_kobo` at the batch's delivery cost, and the response has `total_value_kobo`.
 - `POST /api/v1/inventory/waste` with `idempotency_key`, `sku`, `quantity` (grams for weighed products) and `reason` (`thawed`, `expired` or `damaged`) writes a `wasted` movement. The response has `quantity_delta` and `value_kobo` at average cost. No reason or another reason is `400 validation_error`. The same key again returns the first record and writes nothing.
+
+## Stock counts
+
+Owner key only. A count goes `open` → `closed` → `approved`.
+
+- `POST /api/v1/stock-counts` with `skus` (a list), or `all: true` for every active item, and an optional `note`. The expected quantity of each item is saved at this moment. An unknown SKU is `400 unknown_product`.
+- `GET /api/v1/stock-counts/:id` returns the count and its lines.
+- `PUT /api/v1/stock-counts/:id/lines` with `lines` of `sku` and `counted`. Weighed items are counted in kg, such as `"12.345"` or `12.5`, and saved in whole grams (half a gram rounds up). Other items are whole numbers. Entering an item again replaces its count. Items not in the count are `400 not_in_count`, and bad values are `400 invalid_count`.
+- `POST /api/v1/stock-counts/:id/close` stops counting and works out `difference` = counted − expected, using the saved expected quantity, so sales that sync during the count don't change it. Items never counted get no difference and are left alone.
+- `POST /api/v1/stock-counts/:id/approve` writes one `counted` movement per item that differs, and saves `unit_cost_kobo` and `value_kobo` (negative for a loss) at average cost. Approving an open or already approved count is `409 count_not_closed`.
+
+Find items to count by scanning (`GET /api/v1/lookup`) or from the product list.

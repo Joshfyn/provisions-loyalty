@@ -104,7 +104,7 @@ func randomLocalPhone() string {
 }
 
 func randomSKU() string {
-	return fmt.Sprintf("TEST-%06d", rand.IntN(1_000_000))
+	return fmt.Sprintf("TEST-%012d", rand.Int64N(1_000_000_000_000))
 }
 
 func randomPLU() string {
