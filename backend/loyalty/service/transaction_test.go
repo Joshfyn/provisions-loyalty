@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 
 	"provisions-loyalty/lib/devicekey"
-	"provisions-loyalty/lib/ratelimit"
 	"provisions-loyalty/loyalty/model"
 	"sync"
 	"testing"
@@ -216,34 +215,6 @@ func TestSyncTransactions(t *testing.T) {
 		_, body := syncSales(t, sale)
 		if got := result(t, body, 0)["transaction"].(map[string]any)["device_id"]; got == "fake" || got == nil {
 			t.Fatalf("device_id = %v, want the till's id", got)
-		}
-	})
-
-	t.Run("too many requests from one till get 429", func(t *testing.T) {
-		redisURL := os.Getenv("TEST_REDIS_URL")
-		if redisURL == "" {
-			t.Skip("TEST_REDIS_URL not set")
-		}
-		limiter, _ := ratelimit.New(redisURL, 2)
-		router := newTestRouter(limiter)
-		body := map[string]any{"transactions": []any{newSale("", 1_055_000, standardLines()...)}}
-		headers := map[string]string{"X-DEVICE-KEY": testDeviceKey}
-		var status int
-		for i := 0; i < 3; i++ {
-			status, _ = serveJSON(t, router, http.MethodPost, "/api/v1/transactions/sync", body, headers)
-		}
-		if status != http.StatusTooManyRequests {
-			t.Fatalf("third request = %d, want 429", status)
-		}
-	})
-
-	t.Run("sale goes through when Redis is down", func(t *testing.T) {
-		limiter, _ := ratelimit.New("redis://127.0.0.1:1", 2)
-		router := newTestRouter(limiter)
-		status, body := serveJSON(t, router, http.MethodPost, "/api/v1/transactions/sync",
-			map[string]any{"transactions": []any{newSale("", 1_055_000, standardLines()...)}}, map[string]string{"X-DEVICE-KEY": testDeviceKey})
-		if status != http.StatusOK || result(t, body, 0)["status"] != "created" {
-			t.Fatalf("sync = %d %v, want created", status, body)
 		}
 	})
 

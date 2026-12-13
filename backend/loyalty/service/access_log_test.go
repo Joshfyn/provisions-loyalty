@@ -2,6 +2,7 @@ package service
 
 import (
 	"bytes"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
@@ -10,21 +11,21 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/gofrs/uuid"
+	"github.com/stretchr/testify/mock"
 
 	"provisions-loyalty/lib/ratelimit"
+	mockRatelimit "provisions-loyalty/lib/ratelimit/mocks"
 	clog "provisions-loyalty/logger"
 )
 
 // phonePattern finds Nigerian numbers in either stored or local form.
 var phonePattern = regexp.MustCompile(`\+234[0-9]|\b0[789][01][0-9]{8}\b`)
 
-// loggedRouter builds a router whose logs go to the returned buffer. Its rate limiter is down, so till requests log an error.
-func (ts *TestSuiteData) loggedRouter() (*gin.Engine, *bytes.Buffer) {
+// loggedRouter builds a router whose logs go to the returned buffer.
+func (ts *TestSuiteData) loggedRouter(limiter ratelimit.ILimiter) (*gin.Engine, *bytes.Buffer) {
 	buf := &bytes.Buffer{}
 	logger := clog.MustNew(ServiceName, "")
 	logger.SetOutput(buf)
-	limiter, err := ratelimit.New("redis://127.0.0.1:1", 100)
-	ts.Require().NoError(err)
 
 	return NewLoyaltyRouter(&LoyaltyService{
 		DB:           testPool,
@@ -65,9 +66,10 @@ func (ts *TestSuiteData) TestAccessLog() {
 		errorLine bool
 	}
 	tests := []struct {
-		name     string
-		args     args
-		expected expected
+		name       string
+		args       args
+		beforeTest func(limiter *mockRatelimit.ILimiter)
+		expected   expected
 	}{
 		{
 			name:     "makes a request ID and logs the route pattern, not the phone",
@@ -93,6 +95,10 @@ func (ts *TestSuiteData) TestAccessLog() {
 				header: "X-DEVICE-KEY",
 				key:    testDeviceKey,
 			},
+			beforeTest: func(limiter *mockRatelimit.ILimiter) {
+				// Redis down makes the auth step log an error for this request
+				limiter.On("Allow", mock.Anything, mock.Anything).Return(true, 0, errors.New("dial tcp: connection refused")).Once()
+			},
 			expected: expected{status: http.StatusOK, lines: 2, route: "route=/api/v1/customers/lookup-or-create", errorLine: true},
 		},
 		{
@@ -104,7 +110,11 @@ func (ts *TestSuiteData) TestAccessLog() {
 
 	for _, tt := range tests {
 		ts.Run(tt.name, func() {
-			router, buf := ts.loggedRouter()
+			limiter := mockRatelimit.NewILimiter(ts.T())
+			if tt.beforeTest != nil {
+				tt.beforeTest(limiter)
+			}
+			router, buf := ts.loggedRouter(limiter)
 			req := httptest.NewRequest(tt.args.method, tt.args.path, strings.NewReader(tt.args.body))
 			req.Header.Set("Content-Type", "application/json")
 			if tt.args.header != "" {

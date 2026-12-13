@@ -38,7 +38,7 @@ var (
 	testDeviceKey string
 )
 
-func newTestRouter(limiter *ratelimit.Limiter) *gin.Engine {
+func newTestRouter(limiter ratelimit.ILimiter) *gin.Engine {
 	return NewLoyaltyRouter(&LoyaltyService{
 		DB:           testPool,
 		Limiter:      limiter,

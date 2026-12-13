@@ -81,7 +81,10 @@ The CSV columns are `sku,name,category,unit_type,unit_price_kobo,plu,barcodes`, 
 
 ```bash
 cd backend
+make generate
 TEST_DATABASE_URL=postgres://loyalty:loyalty_dev_password@localhost:5432/loyalty_test go test ./...
 ```
 
-Without `TEST_DATABASE_URL`, only the unit tests in `lib/` run.
+`make generate` installs mockery and makes the mocks in each `mocks/` folder. Run it after cloning and after changing any `interface.go`. `make test` does both steps.
+
+Without `TEST_DATABASE_URL`, only the unit tests in `lib/` run. The tests don't need Redis; it is mocked.

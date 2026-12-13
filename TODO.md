@@ -11,4 +11,4 @@ Work found while building that is not part of the current ticket.
 - [ ] `backend/lib/**`, `backend/loyalty/**`: imports not split into stdlib, third party and project groups.
 - [ ] `migrations/001_*.sql` to `005_*.sql`: old numbered files with no `.down.sql`. Leave them as they are (merged), but the migrate tool should learn to run down files if rollbacks are needed.
 - [ ] `backend/logger`: `Errorf` calls have no priority field; add priorities like school-invoice's `clog` (p1 to p4).
-- [ ] `Makefile`: none yet. Add `generate` (mockery, pinned `MOCKERY_VERSION`) before the first external client lands in PL-13.
+- [x] `backend/Makefile`: added `generate` (mockery, pinned `MOCKERY_VERSION`), `vet` and `test`.

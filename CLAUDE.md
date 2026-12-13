@@ -46,7 +46,8 @@ Code written from PL-20 on also follows the school-invoice rules below. Older co
 - Only external clients are mocked, with mockery mocks created by `mockX.NewIName(t)` so expectations are checked automatically.
 - Subtests never depend on each other or on their order. Each uses its own random phone and keys.
 - The database is never mocked. Service tests run against PostgreSQL when `TEST_DATABASE_URL` is set.
-- Done means `gofmt`, `go vet` and `go test ./...` all pass with `TEST_DATABASE_URL` set.
+- Redis is an external client too: tests use the `ratelimit.ILimiter` mock, never a real Redis.
+- Done means `make vet` and `make test` (which runs `make generate` first) pass with `TEST_DATABASE_URL` set.
 
 ## Domain rules
 

@@ -23,7 +23,7 @@ func main() {
 		log.Fatal(err)
 	}
 
-	limiter, err := ratelimit.New(os.Getenv("REDIS_URL"), int64(lib.GetEnvInt("RATE_LIMIT_PER_MINUTE", 300)))
+	limiter, err := ratelimit.New(os.Getenv("REDIS_URL"), ratelimit.WithPerMinute(int64(lib.GetEnvInt("RATE_LIMIT_PER_MINUTE", ratelimit.DefaultPerMinute))))
 	if err != nil {
 		log.Fatal(err)
 	}

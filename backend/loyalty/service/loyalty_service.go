@@ -15,7 +15,7 @@ const (
 
 type LoyaltyService struct {
 	DB           *pgxpool.Pool
-	Limiter      *ratelimit.Limiter
+	Limiter      ratelimit.ILimiter
 	Logger       clog.Clog
 	KoboPerPoint int64
 	MaxClockSkew time.Duration

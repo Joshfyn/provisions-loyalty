@@ -35,8 +35,8 @@ func (ts *TestSuiteData) doRequest(method, path string, body interface{}) *httpt
 	return ts.doRequestWithKey(method, path, body, "X-OWNER-KEY", testOwnerKey)
 }
 
-// doRequestWithKey sends a JSON request with one auth header, or none when header is empty.
-func (ts *TestSuiteData) doRequestWithKey(method, path string, body interface{}, header, key string) *httptest.ResponseRecorder {
+// jsonRequest builds a JSON request with no auth header.
+func (ts *TestSuiteData) jsonRequest(method, path string, body interface{}) *http.Request {
 	var payload []byte
 	if body != nil {
 		var err error
@@ -45,6 +45,12 @@ func (ts *TestSuiteData) doRequestWithKey(method, path string, body interface{},
 	}
 	req := httptest.NewRequest(method, path, bytes.NewReader(payload))
 	req.Header.Set("Content-Type", "application/json")
+	return req
+}
+
+// doRequestWithKey sends a JSON request with one auth header, or none when header is empty.
+func (ts *TestSuiteData) doRequestWithKey(method, path string, body interface{}, header, key string) *httptest.ResponseRecorder {
+	req := ts.jsonRequest(method, path, body)
 	if header != "" {
 		req.Header.Set(header, key)
 	}

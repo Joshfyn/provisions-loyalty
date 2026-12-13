@@ -1,1 +1,4 @@
 .idea/
+
+# mockery output, made by make generate
+mocks/
