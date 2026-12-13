@@ -12,10 +12,7 @@ DROP SCHEMA public CASCADE;
 CREATE SCHEMA public;
 SQL
 
-for f in "$ROOT"/migrations/*.sql; do
-  echo "Applying $(basename "$f")"
-  psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -q -f "$f"
-done
+(cd "$ROOT/backend" && go run ./migrate -dir "$ROOT/migrations")
 
 if [[ "${SKIP_SEED:-0}" != "1" ]]; then
   echo "Seeding"

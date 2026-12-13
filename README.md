@@ -22,6 +22,15 @@ SKIP_SEED=1 DATABASE_URL=postgres://loyalty:loyalty_dev_password@localhost:5432/
 
 `db-reset.sh` drops and rebuilds the schema. Run it only on local databases.
 
+To upgrade a database that already holds data, run only the new migrations:
+
+```bash
+cd backend
+DATABASE_URL=postgres://loyalty:loyalty_dev_password@localhost:5432/loyalty go run ./migrate
+```
+
+The service will not start while migrations are pending.
+
 ## 3. Set the environment variables
 
 ```bash

@@ -18,6 +18,13 @@ func GetServiceHostWithPort(svcName string) string {
 	return "0.0.0.0:80"
 }
 
+func GetMigrationsDir() string {
+	if dir := os.Getenv("MIGRATIONS_DIR"); dir != "" {
+		return dir
+	}
+	return "../migrations"
+}
+
 func GetEnvInt(name string, fallback int) int {
 	value, err := strconv.Atoi(os.Getenv(name))
 	if err != nil {
