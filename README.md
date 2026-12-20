@@ -56,6 +56,27 @@ The API runs on `http://localhost:8080`.
 curl -s localhost:8080/health
 ```
 
+## Run the cashier app
+
+The till is a React app that works offline. It needs Node 22. With the loyalty service running on port 8080, in another terminal:
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+Open http://localhost:5173 and paste a till key from `create-device` (see "Add a till" below). The app loads the products once; after that it keeps selling with no network. It sends `/api` calls to `http://localhost:8080`; set `LOYALTY_API_URL` to change that.
+
+To try it as an installed, offline app, build it and serve the build:
+
+```bash
+npm run build
+npm run preview
+```
+
+Then open http://localhost:4173. Run the app's tests with `npm test`.
+
 ## Run the nightly jobs
 
 Customer stats, segments, the at-risk list and reorder suggestions come from one nightly job. Run it once by hand:

@@ -68,6 +68,7 @@ Code written from PL-20 on also follows the school-invoice rules below. Older co
 
 ## Front end
 
-- React and TypeScript, installable as a web app (PWA).
+- React and TypeScript in `frontend/`, built with Vite, installable as a web app (PWA). On-device data lives in IndexedDB (`idb`).
+- Front-end tests use Vitest and only cover the critical rules: pricing against `docs/fixtures/pricing.json`, storage that must survive a restart, and blocked actions. Done means `npm test` and `npm run build` pass.
 - Works offline: sales queue on the device and sync when the internet returns, reusing each sale's idempotency key.
 - Prices are worked out in whole kobo with exactly the server's rule.
