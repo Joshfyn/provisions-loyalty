@@ -452,3 +452,53 @@ input {
   color: var(--red);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
+
+.search-row {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.search-row .search {
+  margin-bottom: 0;
+}
+
+.banner.pick {
+  margin-bottom: 14px;
+  border-radius: var(--radius);
+  background: #fff4e5;
+}
+
+.settings-link {
+  min-height: 30px;
+  padding: 0 12px;
+  border-color: rgba(255, 255, 255, 0.35);
+  background: transparent;
+  color: #fff;
+}
+
+.settings-block {
+  margin-top: 16px;
+  display: grid;
+  gap: 10px;
+}
+
+.settings-block h2 {
+  margin: 0;
+  font-size: 1.1rem;
+}
+
+select {
+  min-height: 48px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--card);
+  font: inherit;
+}
+
+.camera {
+  width: 100%;
+  border-radius: var(--radius);
+  background: #000;
+}

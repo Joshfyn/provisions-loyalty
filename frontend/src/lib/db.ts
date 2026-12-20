@@ -1,6 +1,7 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb'
 
 import type { UnitType } from './pricing'
+import type { ScaleLayout } from './scan'
 
 export const DB_NAME = 'provisions-till'
 
@@ -46,10 +47,19 @@ export interface SyncState {
 
 export type PaymentMethod = 'cash' | 'pos_card' | 'bank_transfer'
 
-/** Settings is how this till reaches the server. */
+/** Settings is how this till reaches the server, and how its weighing scale prints labels. */
 export interface Settings {
   deviceKey: string
   catalogueCursor?: { updated_since: string; after_id: number }
+  scaleLayout?: ScaleLayout | null
+}
+
+/** UnknownBarcode is a code the till didn't know, with the item the cashier picked for it, for the owner to link. */
+export interface UnknownBarcode {
+  code: string
+  first_seen_at: string
+  times_scanned: number
+  picked_sku?: string
 }
 
 interface TillDB extends DBSchema {
@@ -57,6 +67,7 @@ interface TillDB extends DBSchema {
   outbox: { key: string; value: Sale; indexes: { status: string } }
   settings: { key: string; value: Settings }
   meta: { key: string; value: SyncState }
+  unknownBarcodes: { key: string; value: UnknownBarcode }
 }
 
 export type TillDatabase = IDBPDatabase<TillDB>
@@ -65,7 +76,7 @@ const SETTINGS_KEY = 'till'
 
 /** openTillDB opens the till's on-device database. */
 export function openTillDB(name = DB_NAME): Promise<TillDatabase> {
-  return openDB<TillDB>(name, 2, {
+  return openDB<TillDB>(name, 3, {
     upgrade(db, oldVersion) {
       if (oldVersion < 1) {
         db.createObjectStore('products', { keyPath: 'sku' })
@@ -74,6 +85,9 @@ export function openTillDB(name = DB_NAME): Promise<TillDatabase> {
       }
       if (oldVersion < 2) {
         db.createObjectStore('meta')
+      }
+      if (oldVersion < 3) {
+        db.createObjectStore('unknownBarcodes', { keyPath: 'code' })
       }
     },
   })
@@ -122,4 +136,26 @@ export async function getSyncState(db: TillDatabase): Promise<SyncState> {
 
 export async function saveSyncState(db: TillDatabase, state: SyncState): Promise<void> {
   await db.put('meta', state, SYNC_KEY)
+}
+
+/** listAllProducts includes delisted items, for scanning lookups that must ignore them explicitly. */
+export function listAllProducts(db: TillDatabase): Promise<Product[]> {
+  return db.getAll('products')
+}
+
+/** recordUnknownBarcode keeps an unknown code, counting repeat scans and the item picked for it. */
+export async function recordUnknownBarcode(db: TillDatabase, code: string, pickedSku?: string): Promise<void> {
+  const tx = db.transaction('unknownBarcodes', 'readwrite')
+  const current = await tx.store.get(code)
+  await tx.store.put({
+    code,
+    first_seen_at: current?.first_seen_at ?? new Date().toISOString(),
+    times_scanned: (current?.times_scanned ?? 0) + (pickedSku ? 0 : 1),
+    picked_sku: pickedSku ?? current?.picked_sku,
+  })
+  await tx.done
+}
+
+export function listUnknownBarcodes(db: TillDatabase): Promise<UnknownBarcode[]> {
+  return db.getAll('unknownBarcodes')
 }

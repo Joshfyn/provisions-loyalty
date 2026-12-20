@@ -1,15 +1,19 @@
-import { useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 
-import type { PaymentMethod, Product, TillDatabase } from '../lib/db'
+import { recordUnknownBarcode, type PaymentMethod, type Product, type TillDatabase } from '../lib/db'
 import { formatNaira } from '../lib/money'
 import { cartTotal, finishSale, lineTotal, SaleError, type CartLine } from '../lib/sales'
+import { resolveScan, ScanBuffer, type CatalogueIndex, type ScaleLayout } from '../lib/scan'
 import { formatGrams } from '../lib/weight'
+import CameraScanner, { cameraScanSupported } from './CameraScanner'
 import CustomerPhone, { type Customer } from './CustomerPhone'
 import WeightDialog from './WeightDialog'
 
 interface Props {
   db: TillDatabase
   products: Product[]
+  index: CatalogueIndex
+  scaleLayout: ScaleLayout | null
   onSaleFinished: () => void
 }
 
@@ -20,7 +24,7 @@ const PAYMENTS: { value: PaymentMethod; label: string }[] = [
 ]
 
 /** SaleScreen rings up a sale from the products on the device and saves it to the outbox, online or not. */
-export default function SaleScreen({ db, products, onSaleFinished }: Props) {
+export default function SaleScreen({ db, products, index, scaleLayout, onSaleFinished }: Props) {
   const [lines, setLines] = useState<CartLine[]>([])
   const [search, setSearch] = useState('')
   const [weighing, setWeighing] = useState<Product | null>(null)
@@ -28,25 +32,77 @@ export default function SaleScreen({ db, products, onSaleFinished }: Props) {
   const [payment, setPayment] = useState<PaymentMethod | null>(null)
   const [message, setMessage] = useState<{ kind: 'error' | 'done'; text: string } | null>(null)
   const [saving, setSaving] = useState(false)
+  const [pickFor, setPickFor] = useState<string | null>(null)
+  const [camera, setCamera] = useState(false)
+  const searchBox = useRef<HTMLInputElement>(null)
 
   const shown = useMemo(() => {
     const q = search.trim().toLowerCase()
     return q ? products.filter((p) => p.name.toLowerCase().includes(q) || p.sku.toLowerCase().includes(q)) : products
   }, [products, search])
 
-  function addLine(product: Product, quantityOrGrams: number) {
+  const addLine = useCallback((product: Product, quantityOrGrams: number) => {
     setMessage(null)
     setLines((current) => {
-      // tapping a unit item again adds one more; weighed items are separate lines
+      // another of the same unit item adds to its line; weighed items are separate lines
       const i = product.unit_type === 'unit' ? current.findIndex((l) => l.sku === product.sku) : -1
       if (i >= 0) {
-        return current.map((l, j) => (j === i ? { ...l, quantityOrGrams: l.quantityOrGrams + 1 } : l))
+        return current.map((l, j) => (j === i ? { ...l, quantityOrGrams: l.quantityOrGrams + quantityOrGrams } : l))
       }
       return [...current, { sku: product.sku, name: product.name, unitType: product.unit_type, unitPriceKobo: product.unit_price_kobo, quantityOrGrams }]
     })
+  }, [])
+
+  const handleScan = useCallback(
+    (code: string) => {
+      setCamera(false)
+      const result = resolveScan(code, index, scaleLayout)
+      if (result.kind === 'item') {
+        addLine(result.product, result.quantityOrGrams)
+        setPickFor(null)
+      } else if (result.kind === 'scan_again') {
+        setMessage({ kind: 'error', text: 'Scan again: that barcode was misread.' })
+      } else {
+        void recordUnknownBarcode(db, result.code)
+        setPickFor(result.code)
+        setMessage(null)
+        searchBox.current?.focus()
+      }
+    },
+    [addLine, db, index, scaleLayout],
+  )
+
+  // a scanner that types like a keyboard works without clicking a field first
+  useEffect(() => {
+    const buffer = new ScanBuffer()
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      const target = e.target as HTMLElement
+      if (target.closest('input, textarea, select, [role=dialog]')) {
+        return
+      }
+      const code = buffer.push(e.key, e.timeStamp)
+      if (code) {
+        e.preventDefault()
+        handleScan(code)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [handleScan])
+
+  // a scan into the search box (digits and Enter) is a scan too
+  function searchKey(e: KeyboardEvent<HTMLInputElement>) {
+    if (e.key === 'Enter' && /^\d{8,14}$/.test(search.trim())) {
+      handleScan(search.trim())
+      setSearch('')
+    }
   }
 
   function tap(product: Product) {
+    if (pickFor) {
+      void recordUnknownBarcode(db, pickFor, product.sku)
+      setPickFor(null)
+    }
     if (product.unit_type === 'weight_grams') {
       setWeighing(product)
     } else {
@@ -79,7 +135,27 @@ export default function SaleScreen({ db, products, onSaleFinished }: Props) {
   return (
     <main className="sale">
       <section className="catalogue" aria-label="Products">
-        <input className="search" type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search products" aria-label="Search products" />
+        <div className="search-row">
+          <input
+            ref={searchBox}
+            className="search"
+            type="search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            onKeyDown={searchKey}
+            placeholder="Search or scan"
+            aria-label="Search products"
+          />
+          {cameraScanSupported() && (
+            <button type="button" onClick={() => setCamera(true)}>Camera</button>
+          )}
+        </div>
+        {pickFor && (
+          <div className="banner pick" role="status">
+            Unknown barcode <span className="code">{pickFor}</span>. Search and tap the item it belongs to; the code is saved for the owner.
+            <button type="button" className="link" onClick={() => setPickFor(null)}>Skip</button>
+          </div>
+        )}
         {products.length === 0 ? (
           <p className="muted">No products on this till yet. Connect to the network once to load them.</p>
         ) : (
@@ -141,6 +217,8 @@ export default function SaleScreen({ db, products, onSaleFinished }: Props) {
           Finish sale
         </button>
       </section>
+
+      {camera && <CameraScanner onCode={handleScan} onClose={() => setCamera(false)} />}
 
       {weighing && (
         <WeightDialog

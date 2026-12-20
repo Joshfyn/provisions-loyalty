@@ -7,6 +7,7 @@ interface Props {
   rejected: number
   sync: SyncState
   onShowRejected: () => void
+  onShowSettings?: () => void
 }
 
 function timeAgo(iso?: string): string {
@@ -21,7 +22,7 @@ function timeAgo(iso?: string): string {
 }
 
 /** Header shows the network, sales waiting to sync, the last good sync, rejected sales and any clock warning. */
-export default function Header({ online, pending, rejected, sync, onShowRejected }: Props) {
+export default function Header({ online, pending, rejected, sync, onShowRejected, onShowSettings }: Props) {
   const skewMinutes = Math.round(Math.abs(sync.clockSkewMs ?? 0) / 60_000)
   return (
     <>
@@ -36,6 +37,9 @@ export default function Header({ online, pending, rejected, sync, onShowRejected
             <button type="button" className="rejected-badge" onClick={onShowRejected}>
               {rejected} rejected
             </button>
+          )}
+          {onShowSettings && (
+            <button type="button" className="settings-link" onClick={onShowSettings}>Settings</button>
           )}
         </div>
       </header>
