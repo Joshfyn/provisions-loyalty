@@ -32,6 +32,8 @@ const (
 	ReqBodySuggestionID           = "suggestion_id"
 	ReqBodyProductPairs           = "product_pairs"
 	ReqBodyReport                 = "report"
+	ReqBodyOwnerLogin             = "owner_login"
+	ReqBodyCreateCampaign         = "create_campaign"
 )
 
 const MaxSyncBodyBytes = 5 << 20

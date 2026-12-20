@@ -152,6 +152,30 @@ Owner key only. Each report takes `format=csv` to download the same figures as a
 - `GET /api/v1/reports/margin?month=2026-12` lists each item's `sales_kobo`, `cost_kobo` (cost of goods) and `margin_kobo` for sales that month (Lagos time), and the same per category. `margin_bp` is the margin as basis points of sales (3333 is 33.33%). A sale's cost is the average cost when it was sold, saved on its stock movement; lines sold before any cost was known count as zero cost and are counted in `cost_missing_lines`.
 - `GET /api/v1/reports/losses?month=2026-12` lists what was lost that month per item and reason: `thawed`, `expired`, `damaged` (waste) and `count_difference` (approved stock counts; a negative value is a gain), with `quantity_lost` and `value_kobo` at the cost saved on each movement. `by_reason_kobo` totals each reason.
 
+## Owner login, dashboard and exports
+
+The owner logs in with a password; only its PBKDF2 hash is kept, in `OWNER_PASSWORD_HASH` (make it with `go run ./owner-password`). Every owner route accepts either the login session or `X-OWNER-KEY`; with neither it is `401`.
+
+- `POST /api/v1/owner/login` with `{"password": "..."}` sets an `owner_session` cookie (HttpOnly, SameSite Strict, Secure in production) for 12 hours and returns `204`. A wrong password is `401 unauthorized`. With Redis set, logins are rate-limited (`429 too_many_attempts`).
+- `POST /api/v1/owner/logout` ends the session.
+- `GET /api/v1/dashboard` returns everything on the owner's screen in one response: `today` and the last 14 days of takings (Lagos days), active and repeat customers in 30 days, the segment mix, how many regulars stopped coming and the five highest spenders among them (phones masked), the top 5 products by takings in 30 days, `stock_value_kobo`, `low_stock` (items below their reorder point) and `expiring_this_week` with its cost value.
+- `GET /api/v1/exports/customers.csv` and `GET /api/v1/exports/sales.csv?month=2026-12` download CSV files. Phone numbers are masked like `+234801****601`.
+
+## Messages to a group
+
+Owner only. The owner picks a segment and one of the approved messages; nothing else can be sent.
+
+- `GET /api/v1/campaigns/templates` lists the approved messages with their SMS text.
+- `POST /api/v1/campaigns` with `idempotency_key`, `segment` (`at_risk`, `household`, `commercial` or `all`) and `template`. It queues the message for each customer in the segment who agreed to messages, and at most one of these per customer per Lagos day, whichever campaign. The response counts `queued`, `skipped_no_consent` and `skipped_already_messaged_today`. The same key again returns the first result. The engagement service checks consent again just before sending.
+
+Register these WhatsApp templates with Meta as written:
+
+| Template | Text |
+|---|---|
+| `come_back_v1` | We miss you! Fresh chicken, fish and turkey are in. Come back this week and earn points on every visit. Reply STOP to stop messages. |
+| `new_stock_v1` | New stock is in today: frozen chicken, turkey, fish and provisions. See you soon! Reply STOP to stop messages. |
+| `bulk_offer_v1` | Buying in bulk for an event or business? Ask at the till about our bulk prices by the carton. Reply STOP to stop messages. |
+
 ## Products
 
 Reading is open. Creating and changing products and categories needs the owner key in the `X-OWNER-KEY` header. Those routes answer 401 with a wrong key, and 503 until `OWNER_API_KEY` is set on the server.

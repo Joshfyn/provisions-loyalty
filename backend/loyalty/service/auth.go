@@ -53,8 +53,8 @@ func (svc *LoyaltyService) RequireDevice(c *gin.Context) {
 
 // RequireDeviceOrOwner lets the owner read what the tills read.
 func (svc *LoyaltyService) RequireDeviceOrOwner(c *gin.Context) {
-	if c.GetHeader("X-OWNER-KEY") != "" {
-		middleware.RequireOwnerKey(c)
+	if c.GetHeader("X-DEVICE-KEY") == "" {
+		svc.RequireOwner(c)
 		return
 	}
 	svc.RequireDevice(c)

@@ -18,6 +18,7 @@ const (
 	KindNameRequest = "name_request"
 	KindReward      = "reward"
 	KindTierReached = "tier_reached"
+	KindCampaign    = "campaign"
 )
 
 // Channels.

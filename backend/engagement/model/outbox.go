@@ -14,6 +14,7 @@ const (
 	EventTransactionCreated = "transaction.created"
 	EventStockLow           = "stock.low"
 	EventTierReached        = "tier.reached"
+	EventCampaignMessage    = "campaign.message"
 )
 
 // OutboxEvent is an event waiting to become a message. Fields are filled from its payload by type.
@@ -26,6 +27,7 @@ type OutboxEvent struct {
 	PointsAwarded   int64      `json:"points_awarded"`
 	BalanceAfter    *int64     `json:"balance_after"`
 	Tier            string     `json:"tier"`
+	Template        string     `json:"template"`
 	ProductID       int64      `json:"product_id"`
 	Quantity        int64      `json:"quantity"`
 	ReorderPoint    int64      `json:"reorder_point"`
@@ -42,7 +44,7 @@ func ClaimOutboxEvents(ctx context.Context, db db.DBTX, limit int) ([]OutboxEven
 		LIMIT       $1
 		FOR UPDATE SKIP LOCKED`,
 		limit,
-		[]string{EventTransactionCreated, EventStockLow, EventTierReached},
+		[]string{EventTransactionCreated, EventStockLow, EventTierReached, EventCampaignMessage},
 	)
 	if err != nil {
 		return nil, err

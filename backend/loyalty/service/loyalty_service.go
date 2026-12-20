@@ -15,11 +15,13 @@ const (
 )
 
 type LoyaltyService struct {
-	DB           *pgxpool.Pool
-	Limiter      ratelimit.ILimiter
-	SegmentRule  model.SegmentRule
-	BulkTiers    []model.BulkTier
-	Logger       clog.Clog
-	KoboPerPoint int64
-	MaxClockSkew time.Duration
+	DB          *pgxpool.Pool
+	Limiter     ratelimit.ILimiter
+	SegmentRule model.SegmentRule
+	BulkTiers   []model.BulkTier
+	// OwnerPasswordHash is the owner's login, made by the owner-password command. Empty turns login off.
+	OwnerPasswordHash string
+	Logger            clog.Clog
+	KoboPerPoint      int64
+	MaxClockSkew      time.Duration
 }

@@ -35,13 +35,14 @@ func main() {
 	}
 
 	loyaltyService := service.LoyaltyService{
-		DB:           pool,
-		Limiter:      limiter,
-		Logger:       *clog.MustNew(service.ServiceName, os.Getenv("SENTRY_DSN")),
-		SegmentRule:  segmentRule(),
-		BulkTiers:    bulkTiers,
-		KoboPerPoint: int64(lib.GetEnvInt("LOYALTY_KOBO_PER_POINT", points.DefaultKoboPerPoint)),
-		MaxClockSkew: time.Duration(lib.GetEnvInt("SYNC_MAX_CLOCK_SKEW_SECONDS", 300)) * time.Second,
+		DB:                pool,
+		Limiter:           limiter,
+		Logger:            *clog.MustNew(service.ServiceName, os.Getenv("SENTRY_DSN")),
+		SegmentRule:       segmentRule(),
+		BulkTiers:         bulkTiers,
+		OwnerPasswordHash: os.Getenv("OWNER_PASSWORD_HASH"),
+		KoboPerPoint:      int64(lib.GetEnvInt("LOYALTY_KOBO_PER_POINT", points.DefaultKoboPerPoint)),
+		MaxClockSkew:      time.Duration(lib.GetEnvInt("SYNC_MAX_CLOCK_SKEW_SECONDS", 300)) * time.Second,
 	}
 
 	gin.SetMode(gin.ReleaseMode)

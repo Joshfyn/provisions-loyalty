@@ -85,7 +85,7 @@ func (svc *EngagementService) queueMessage(ctx context.Context, tx pgx.Tx, ev mo
 	switch ev.EventType {
 	case model.EventStockLow:
 		err = svc.queueStockAlert(ctx, tx, ev)
-	case model.EventTransactionCreated, model.EventTierReached:
+	case model.EventTransactionCreated, model.EventTierReached, model.EventCampaignMessage:
 		err = svc.queueCustomerMessages(ctx, tx, ev)
 	}
 	if err != nil {
@@ -105,9 +105,14 @@ func (svc *EngagementService) queueCustomerMessages(ctx context.Context, tx pgx.
 	}
 
 	var msgs []model.Message
-	if ev.EventType == model.EventTierReached {
+	switch ev.EventType {
+	case model.EventTierReached:
 		msgs = append(msgs, tierMessage(ev))
-	} else {
+	case model.EventCampaignMessage:
+		if msg, ok := campaignMessage(ev); ok {
+			msgs = append(msgs, msg)
+		}
+	default:
 		var err error
 		if msgs, err = svc.saleMessages(ctx, tx, ev); err != nil {
 			return err

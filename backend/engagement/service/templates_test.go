@@ -56,11 +56,13 @@ func (ts *TestSuiteData) saleWith(customerID uuid.UUID, points, balance int64, l
 // queued returns the customer's queued messages of a kind, oldest first, as template values and SMS text.
 func (ts *TestSuiteData) queued(customerID uuid.UUID, kind string) ([][]string, []string) {
 	rows, err := testPool.Query(context.Background(), `
-		SELECT      template_params, body
-		FROM        messages
-		WHERE       customer_id = $1
-		    AND     kind        = $2
-		ORDER BY    created_at, id`,
+		SELECT      m.template_params, m.body
+		FROM        messages m
+		INNER JOIN  outbox_events o
+		    ON      o.id = m.outbox_event_id
+		WHERE       m.customer_id   = $1
+		    AND     m.kind          = $2
+		ORDER BY    o.created_at, o.id`,
 		customerID,
 		kind,
 	)
@@ -110,6 +112,25 @@ func (ts *TestSuiteData) TestQueueMessages() {
 			expectedFn: func(customerID uuid.UUID) {
 				params, _ := ts.queued(customerID, "name_request")
 				ts.Equal([][]string{{"50"}}, params)
+			},
+		},
+		{
+			name: "an owner's message to a segment uses its approved template and SMS text",
+			sales: func(customerID uuid.UUID) {
+				payload, _ := json.Marshal(map[string]interface{}{"customer_id": customerID, "campaign_id": uuid.Must(uuid.NewV4()), "template": "come_back_v1"})
+				_, err := testPool.Exec(context.Background(), `
+					INSERT INTO outbox_events (event_type, aggregate_id, payload)
+					VALUES      ('campaign.message', gen_random_uuid(), $1)`,
+					payload,
+				)
+				ts.Require().NoError(err)
+			},
+			expectedFn: func(customerID uuid.UUID) {
+				var template, body string
+				err := testPool.QueryRow(context.Background(), "SELECT template_name, body FROM messages WHERE customer_id = $1 AND kind = 'campaign'", customerID).Scan(&template, &body)
+				ts.Require().NoError(err)
+				ts.Equal("come_back_v1", template)
+				ts.Contains(body, "We miss you!")
 			},
 		},
 		{

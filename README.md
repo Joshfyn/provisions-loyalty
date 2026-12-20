@@ -77,6 +77,17 @@ npm run preview
 
 Then open http://localhost:4173. Run the app's tests with `npm test`.
 
+## Open the owner dashboard
+
+The owner logs in with a password. Make its hash once and put it in `.env` as `OWNER_PASSWORD_HASH`:
+
+```bash
+cd backend
+echo "a long password of your own" | go run ./owner-password
+```
+
+Restart the loyalty service, run the cashier app (above), and open http://localhost:5173/owner (or http://localhost:4173/owner for the built app) on a phone or computer.
+
 ## Run the nightly jobs
 
 Customer stats, segments, the at-risk list and reorder suggestions come from one nightly job. Run it once by hand:

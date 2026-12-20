@@ -30,6 +30,9 @@ const (
 	testWeightSKU   = "TEST-WGT-CHICKEN"
 	testWeightPrice = 450_000
 	testOwnerKey    = "test-owner-key"
+	// testOwnerPassword's hash is fixed here so tests skip the slow hashing
+	testOwnerPassword     = "test-owner-password"
+	testOwnerPasswordHash = "pbkdf2-sha256$600000$aMwfPS0zq1QMvG/m8HjutQ$L2z68nN8wB1ivaK5ELxAbzkRZr9W+eEVo5QJuHot4S4"
 )
 
 var (
@@ -40,11 +43,12 @@ var (
 
 func newTestRouter(limiter ratelimit.ILimiter) *gin.Engine {
 	return NewLoyaltyRouter(&LoyaltyService{
-		DB:           testPool,
-		Limiter:      limiter,
-		Logger:       *clog.MustNew(ServiceName, ""),
-		KoboPerPoint: 10_000,
-		MaxClockSkew: 5 * time.Minute,
+		DB:                testPool,
+		Limiter:           limiter,
+		Logger:            *clog.MustNew(ServiceName, ""),
+		KoboPerPoint:      10_000,
+		MaxClockSkew:      5 * time.Minute,
+		OwnerPasswordHash: testOwnerPasswordHash,
 	})
 }
 

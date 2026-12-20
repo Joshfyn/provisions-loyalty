@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"provisions-loyalty/engagement/model"
+	"provisions-loyalty/lib/campaign"
 	"provisions-loyalty/lib/money"
 	"provisions-loyalty/lib/pricing"
 	"provisions-loyalty/lib/weight"
@@ -91,4 +92,13 @@ func rewardMessage(ev model.OutboxEvent, threshold, balance int64) model.Message
 func tierMessage(ev model.OutboxEvent) model.Message {
 	sms := fmt.Sprintf("You are now a %s bulk customer. Ask at the till about your bulk prices. Reply STOP to stop.", ev.Tier)
 	return message(ev, model.KindTierReached, TemplateTierReached, sms, ev.Tier)
+}
+
+// campaignMessage is an approved marketing message the owner sent to a segment. Unknown templates send nothing.
+func campaignMessage(ev model.OutboxEvent) (model.Message, bool) {
+	t, ok := campaign.Templates[ev.Template]
+	if !ok {
+		return model.Message{}, false
+	}
+	return message(ev, model.KindCampaign, ev.Template, t.SMS), true
 }
