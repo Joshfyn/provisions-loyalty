@@ -385,3 +385,70 @@ input {
     border-top: 1px solid var(--line);
   }
 }
+
+.synced {
+  opacity: 0.85;
+}
+
+.rejected-badge {
+  min-height: 30px;
+  padding: 0 12px;
+  border: none;
+  border-radius: 999px;
+  background: #fde7e4;
+  color: var(--red);
+  font-weight: 700;
+}
+
+.banner {
+  padding: 10px 20px;
+  background: #eef2ee;
+  color: var(--ink);
+}
+
+.banner.warn {
+  background: #fff4e5;
+  color: var(--amber);
+  font-weight: 600;
+}
+
+.rejected {
+  padding: 20px;
+}
+
+.rejected-top {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.rejected-top h1 {
+  flex: 1;
+  margin: 0;
+  font-size: 1.3rem;
+}
+
+.rejected table {
+  width: 100%;
+  border-collapse: collapse;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.rejected th,
+.rejected td {
+  padding: 12px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+
+.rejected .num {
+  font-variant-numeric: tabular-nums;
+}
+
+.code {
+  color: var(--red);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}

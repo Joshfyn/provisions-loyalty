@@ -32,6 +32,16 @@ export interface Sale {
   total_amount_kobo: number
   items: SaleItem[]
   status: 'pending' | 'rejected'
+  rejection?: { code: string; message: string; rejected_at: string }
+}
+
+/** SyncState is how the last sync went, kept for the header and for backing off. */
+export interface SyncState {
+  lastSuccessAt?: string
+  failures: number
+  nextAttemptAt?: number
+  clockSkewMs?: number
+  lastError?: string
 }
 
 export type PaymentMethod = 'cash' | 'pos_card' | 'bank_transfer'
@@ -46,6 +56,7 @@ interface TillDB extends DBSchema {
   products: { key: string; value: Product }
   outbox: { key: string; value: Sale; indexes: { status: string } }
   settings: { key: string; value: Settings }
+  meta: { key: string; value: SyncState }
 }
 
 export type TillDatabase = IDBPDatabase<TillDB>
@@ -54,11 +65,16 @@ const SETTINGS_KEY = 'till'
 
 /** openTillDB opens the till's on-device database. */
 export function openTillDB(name = DB_NAME): Promise<TillDatabase> {
-  return openDB<TillDB>(name, 1, {
-    upgrade(db) {
-      db.createObjectStore('products', { keyPath: 'sku' })
-      db.createObjectStore('outbox', { keyPath: 'idempotency_key' }).createIndex('status', 'status')
-      db.createObjectStore('settings')
+  return openDB<TillDB>(name, 2, {
+    upgrade(db, oldVersion) {
+      if (oldVersion < 1) {
+        db.createObjectStore('products', { keyPath: 'sku' })
+        db.createObjectStore('outbox', { keyPath: 'idempotency_key' }).createIndex('status', 'status')
+        db.createObjectStore('settings')
+      }
+      if (oldVersion < 2) {
+        db.createObjectStore('meta')
+      }
     },
   })
 }
@@ -92,4 +108,18 @@ export function countPending(db: TillDatabase): Promise<number> {
 
 export function listPending(db: TillDatabase): Promise<Sale[]> {
   return db.getAllFromIndex('outbox', 'status', 'pending')
+}
+
+export function listRejected(db: TillDatabase): Promise<Sale[]> {
+  return db.getAllFromIndex('outbox', 'status', 'rejected')
+}
+
+const SYNC_KEY = 'sync'
+
+export async function getSyncState(db: TillDatabase): Promise<SyncState> {
+  return (await db.get('meta', SYNC_KEY)) ?? { failures: 0 }
+}
+
+export async function saveSyncState(db: TillDatabase, state: SyncState): Promise<void> {
+  await db.put('meta', state, SYNC_KEY)
 }
