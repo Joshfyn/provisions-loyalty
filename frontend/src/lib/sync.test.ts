@@ -72,6 +72,16 @@ describe('syncOutbox', () => {
     expect(await listPending(db)).toHaveLength(0)
   })
 
+  it('on 401 keeps the waiting sales and asks to pair again', async () => {
+    const db = await tillWithSales('sync-401', 2)
+    const server = fakeServer([{ status: 401 }])
+
+    await syncOutbox(db, server.fetcher)
+
+    expect((await getSyncState(db)).needsPairing).toBe(true)
+    expect(await listPending(db)).toHaveLength(2)
+  })
+
   it('warns when the till clock is 3 minutes off the server', async () => {
     const db = await tillWithSales('sync-clock', 1)
     const server = fakeServer([{ status: 200, date: new Date(Date.now() - 3 * 60_000) }])

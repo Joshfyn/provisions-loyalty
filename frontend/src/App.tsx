@@ -5,7 +5,7 @@ import RejectedScreen from './components/RejectedScreen'
 import SaleScreen from './components/SaleScreen'
 import SettingsScreen from './components/SettingsScreen'
 import SetupScreen from './components/SetupScreen'
-import { refreshCatalogue } from './lib/catalogue'
+import { CatalogueError, refreshCatalogue } from './lib/catalogue'
 import {
   countPending,
   getSettings,
@@ -14,14 +14,19 @@ import {
   listProducts,
   listRejected,
   openTillDB,
+  saveSyncState,
+  type PaperWidth,
   type Product,
   type Sale,
   type SyncState,
   type TillDatabase,
 } from './lib/db'
+import type { ReceiptInput } from './lib/receipt'
 import { indexCatalogue, type ScaleLayout } from './lib/scan'
 import { useOnline } from './lib/useOnline'
 import { useSync } from './lib/useSync'
+
+const PRICE_REFRESH_MS = 60 * 60 * 1000
 
 export default function App() {
   const [db, setDb] = useState<TillDatabase | null>(null)
@@ -29,6 +34,9 @@ export default function App() {
   const [products, setProducts] = useState<Product[]>([])
   const [allProducts, setAllProducts] = useState<Product[]>([])
   const [scaleLayout, setScaleLayout] = useState<ScaleLayout | null>(null)
+  const [paper, setPaper] = useState<PaperWidth>(80)
+  const [storeName, setStoreName] = useState('Provisions Store')
+  const [receipt, setReceipt] = useState<ReceiptInput | null>(null)
   const [pending, setPending] = useState(0)
   const [rejected, setRejected] = useState<Sale[]>([])
   const [sync, setSync] = useState<SyncState>({ failures: 0 })
@@ -50,7 +58,10 @@ export default function App() {
   const loadCatalogue = useCallback(async (database: TillDatabase) => {
     setProducts(await listProducts(database))
     setAllProducts(await listAllProducts(database))
-    setScaleLayout((await getSettings(database))?.scaleLayout ?? null)
+    const settings = await getSettings(database)
+    setScaleLayout(settings?.scaleLayout ?? null)
+    setPaper(settings?.paperWidth ?? 80)
+    setStoreName(settings?.storeName ?? 'Provisions Store')
   }, [])
 
   useEffect(() => {
@@ -65,15 +76,24 @@ export default function App() {
     void refreshCounts()
   }, [refreshCounts])
 
-  // pull price and product changes whenever the till is online
+  // pull price and product changes at start, when the till comes online, and every hour
   useEffect(() => {
     if (!db || !hasKey || !online) {
       return
     }
-    refreshCatalogue(db)
-      .then(() => loadCatalogue(db))
-      .catch(() => undefined)
-  }, [db, hasKey, online, loadCatalogue])
+    const pull = () =>
+      refreshCatalogue(db)
+        .then(() => loadCatalogue(db))
+        .catch(async (err) => {
+          if (err instanceof CatalogueError && err.status === 401) {
+            await saveSyncState(db, { ...(await getSyncState(db)), needsPairing: true })
+            await refreshCounts()
+          }
+        })
+    void pull()
+    const timer = window.setInterval(() => void pull(), PRICE_REFRESH_MS)
+    return () => window.clearInterval(timer)
+  }, [db, hasKey, online, loadCatalogue, refreshCounts])
 
   if (!db || hasKey === null) {
     return <div className="loading">Opening the till…</div>
@@ -88,12 +108,16 @@ export default function App() {
         onShowRejected={() => setView('rejected')}
         onShowSettings={hasKey ? () => setView('settings') : undefined}
       />
-      {!hasKey ? (
+      {!hasKey || sync.needsPairing ? (
         <SetupScreen
           db={db}
+          waiting={hasKey ? pending : undefined}
           onReady={async () => {
             setHasKey(true)
+            await saveSyncState(db, { ...(await getSyncState(db)), needsPairing: false, nextAttemptAt: undefined })
             await loadCatalogue(db)
+            await refreshCounts()
+            syncNow(true)
           }}
         />
       ) : view === 'rejected' ? (
@@ -106,6 +130,10 @@ export default function App() {
           products={products}
           index={index}
           scaleLayout={scaleLayout}
+          paper={paper}
+          storeName={storeName}
+          receipt={receipt}
+          onReceipt={setReceipt}
           onSaleFinished={async () => {
             await refreshCounts()
             syncNow(true)

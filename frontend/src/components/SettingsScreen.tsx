@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 
-import { getSettings, listUnknownBarcodes, saveSettings, type TillDatabase, type UnknownBarcode } from '../lib/db'
+import { getSettings, listUnknownBarcodes, saveSettings, type PaperWidth, type TillDatabase, type UnknownBarcode } from '../lib/db'
 import { SCALE_LAYOUTS, type ScaleLayout } from '../lib/scan'
 
 interface Props {
@@ -18,9 +18,13 @@ export default function SettingsScreen({ db, onBack, onSaved }: Props) {
   const [layout, setLayout] = useState('none')
   const [unknown, setUnknown] = useState<UnknownBarcode[]>([])
   const [copied, setCopied] = useState(false)
+  const [paper, setPaper] = useState<PaperWidth>(80)
 
   useEffect(() => {
-    void getSettings(db).then((s) => setLayout(layoutKey(s?.scaleLayout)))
+    void getSettings(db).then((s) => {
+      setLayout(layoutKey(s?.scaleLayout))
+      setPaper(s?.paperWidth ?? 80)
+    })
     void listUnknownBarcodes(db).then(setUnknown)
   }, [db])
 
@@ -29,6 +33,15 @@ export default function SettingsScreen({ db, onBack, onSaved }: Props) {
     const settings = await getSettings(db)
     if (settings) {
       await saveSettings(db, { ...settings, scaleLayout: SCALE_LAYOUTS.find((l) => layoutKey(l.layout) === key)?.layout ?? null })
+      onSaved()
+    }
+  }
+
+  async function choosePaper(width: PaperWidth) {
+    setPaper(width)
+    const settings = await getSettings(db)
+    if (settings) {
+      await saveSettings(db, { ...settings, paperWidth: width })
       onSaved()
     }
   }
@@ -45,6 +58,16 @@ export default function SettingsScreen({ db, onBack, onSaved }: Props) {
         <button type="button" onClick={onBack}>Back to sale</button>
         <h1>Till settings</h1>
       </div>
+
+      <section className="card settings-block">
+        <h2>Receipt printer</h2>
+        <p className="muted">The width of the thermal paper roll.</p>
+        <div className="toggle" role="group" aria-label="Paper width">
+          {([58, 80] as const).map((w) => (
+            <button type="button" key={w} className={paper === w ? 'active' : ''} onClick={() => void choosePaper(w)}>{w} mm</button>
+          ))}
+        </div>
+      </section>
 
       <section className="card settings-block">
         <h2>Scale labels</h2>

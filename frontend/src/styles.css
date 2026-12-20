@@ -502,3 +502,48 @@ select {
   border-radius: var(--radius);
   background: #000;
 }
+
+.print-receipt {
+  display: none;
+}
+
+@media print {
+  :root,
+  body {
+    background: #fff;
+  }
+
+  body * {
+    visibility: hidden;
+  }
+
+  .print-receipt,
+  .print-receipt * {
+    visibility: visible;
+  }
+
+  .print-receipt {
+    display: block;
+    position: absolute;
+    top: 0;
+    left: 0;
+    padding: 2mm;
+  }
+
+  .print-receipt pre {
+    margin: 0;
+    font-family: ui-monospace, 'Courier New', monospace;
+    color: #000;
+    white-space: pre;
+  }
+
+  .paper-58 pre {
+    width: 54mm;
+    font-size: 8.4pt;
+  }
+
+  .paper-80 pre {
+    width: 76mm;
+    font-size: 8.8pt;
+  }
+}

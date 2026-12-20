@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 
-import { recordUnknownBarcode, type PaymentMethod, type Product, type TillDatabase } from '../lib/db'
+import { recordUnknownBarcode, type PaperWidth, type PaymentMethod, type Product, type TillDatabase } from '../lib/db'
+import type { ReceiptInput } from '../lib/receipt'
 import { formatNaira } from '../lib/money'
 import { cartTotal, finishSale, lineTotal, SaleError, type CartLine } from '../lib/sales'
 import { resolveScan, ScanBuffer, type CatalogueIndex, type ScaleLayout } from '../lib/scan'
 import { formatGrams } from '../lib/weight'
 import CameraScanner, { cameraScanSupported } from './CameraScanner'
 import CustomerPhone, { type Customer } from './CustomerPhone'
+import Receipt from './Receipt'
 import WeightDialog from './WeightDialog'
 
 interface Props {
@@ -14,6 +16,11 @@ interface Props {
   products: Product[]
   index: CatalogueIndex
   scaleLayout: ScaleLayout | null
+  paper: PaperWidth
+  storeName: string
+  // receipt is the last sale's receipt; it lives in the app so it survives a visit to another screen
+  receipt: ReceiptInput | null
+  onReceipt: (receipt: ReceiptInput | null) => void
   onSaleFinished: () => void
 }
 
@@ -24,7 +31,7 @@ const PAYMENTS: { value: PaymentMethod; label: string }[] = [
 ]
 
 /** SaleScreen rings up a sale from the products on the device and saves it to the outbox, online or not. */
-export default function SaleScreen({ db, products, index, scaleLayout, onSaleFinished }: Props) {
+export default function SaleScreen({ db, products, index, scaleLayout, paper, storeName, receipt, onReceipt, onSaleFinished }: Props) {
   const [lines, setLines] = useState<CartLine[]>([])
   const [search, setSearch] = useState('')
   const [weighing, setWeighing] = useState<Product | null>(null)
@@ -99,6 +106,7 @@ export default function SaleScreen({ db, products, index, scaleLayout, onSaleFin
   }
 
   function tap(product: Product) {
+    onReceipt(null)
     if (pickFor) {
       void recordUnknownBarcode(db, pickFor, product.sku)
       setPickFor(null)
@@ -118,6 +126,7 @@ export default function SaleScreen({ db, products, index, scaleLayout, onSaleFin
     setSaving(true)
     try {
       const sale = await finishSale(db, lines, customer.kind === 'phone' ? customer.e164 : null, payment)
+      onReceipt({ storeName, saleID: sale.idempotency_key, when: new Date(sale.occurred_at), lines, paymentMethod: sale.payment_method, customerPhone: sale.customer_phone })
       setLines([])
       setCustomer({ kind: 'none' })
       setPayment(null)
@@ -212,11 +221,16 @@ export default function SaleScreen({ db, products, index, scaleLayout, onSaleFin
         </div>
 
         {message && <p className={message.kind === 'error' ? 'error' : 'done'} role="status">{message.text}</p>}
+        {receipt && lines.length === 0 && (
+          <button type="button" onClick={() => window.print()}>Print receipt</button>
+        )}
 
         <button type="button" className="primary finish" disabled={saving || lines.length === 0} onClick={finish}>
           Finish sale
         </button>
       </section>
+
+      {receipt && <Receipt receipt={receipt} paper={paper} />}
 
       {camera && <CameraScanner onCode={handleScan} onClose={() => setCamera(false)} />}
 

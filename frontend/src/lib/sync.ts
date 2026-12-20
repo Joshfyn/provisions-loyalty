@@ -64,8 +64,13 @@ export async function syncOutbox(db: TillDatabase, fetcher: typeof fetch = fetch
       if (!Number.isNaN(serverDate)) {
         state.clockSkewMs = now() - (serverDate + (now() - sentAt) / 2)
       }
+      if (res.status === 401) {
+        // the waiting sales stay in the outbox until the till is paired again
+        state.needsPairing = true
+        throw new Error('The server no longer accepts this till key.')
+      }
       if (!res.ok) {
-        throw new Error(res.status === 401 ? 'The server no longer accepts this till key.' : `The server answered ${res.status}.`)
+        throw new Error(`The server answered ${res.status}.`)
       }
       report.sent += batch.length
 
@@ -100,6 +105,7 @@ export async function syncOutbox(db: TillDatabase, fetcher: typeof fetch = fetch
     state.nextAttemptAt = now() + retryDelay(state.failures)
   } else {
     state.failures = 0
+    state.needsPairing = false
     state.nextAttemptAt = undefined
     state.lastError = undefined
     state.lastSuccessAt = new Date(now()).toISOString()

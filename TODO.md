@@ -20,3 +20,8 @@ Work found while building that is not part of the current ticket.
 - [x] `backend/lib/sender/whatsapp.go`: messages now use approved templates (PL-16). Register them with Meta as listed in `docs/API.md`.
 - [ ] `backend/engagement/service/webhook.go`: STOP replies by SMS are not received yet; Termii inbound messages need their own webhook.
 - [ ] `backend/engagement/service/worker.go`: if a copy stops after a provider accepted a message but before saving it, the message can be sent again when its lease ends. Neither provider takes an idempotency key to stop this.
+
+## Cashier app
+
+- [ ] `frontend/`: for production, serve the built app (`frontend/dist`) and the API from one origin, for example behind nginx or from the loyalty service, instead of `vite preview`. The API has no CORS, so the two must share an origin.
+- [ ] `frontend/src/components/SettingsScreen.tsx`: the store name on receipts is fixed to "Provisions Store"; add a field for it.

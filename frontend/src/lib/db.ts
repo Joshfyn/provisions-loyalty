@@ -43,6 +43,7 @@ export interface SyncState {
   nextAttemptAt?: number
   clockSkewMs?: number
   lastError?: string
+  needsPairing?: boolean
 }
 
 export type PaymentMethod = 'cash' | 'pos_card' | 'bank_transfer'
@@ -52,7 +53,12 @@ export interface Settings {
   deviceKey: string
   catalogueCursor?: { updated_since: string; after_id: number }
   scaleLayout?: ScaleLayout | null
+  paperWidth?: PaperWidth
+  storeName?: string
 }
+
+/** PaperWidth is the thermal printer roll, in millimetres. */
+export type PaperWidth = 58 | 80
 
 /** UnknownBarcode is a code the till didn't know, with the item the cashier picked for it, for the owner to link. */
 export interface UnknownBarcode {
