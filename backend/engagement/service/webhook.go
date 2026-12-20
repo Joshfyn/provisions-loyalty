@@ -31,7 +31,6 @@ func (svc *EngagementService) VerifyMetaWebhook(c *gin.Context) {
 // ReceiveMetaWebhook applies WhatsApp delivery statuses and customer replies such as STOP.
 func (svc *EngagementService) ReceiveMetaWebhook(c *gin.Context) {
 	req := c.MustGet(middleware.ReqBodyMetaWebhook).(dto.MetaWebhook)
-	ctx := c.Request.Context()
 
 	for _, entry := range req.Entry {
 		for _, change := range entry.Changes {
@@ -44,27 +43,39 @@ func (svc *EngagementService) ReceiveMetaWebhook(c *gin.Context) {
 				if in.Type != "text" {
 					continue
 				}
-				msg := loyaltymodel.InboundMessage{
-					ProviderMessageID: in.ID,
-					Channel:           model.ChannelWhatsApp,
-					Text:              in.Text.Body,
-					NameBonusPoints:   svc.nameBonus(),
-				}
-				if err := svc.findCustomer(c, in.From, &msg); err != nil {
-					return
-				}
-				err := pgx.BeginFunc(ctx, svc.DB, func(tx pgx.Tx) error {
-					_, err := msg.ProcessInboundMessage(ctx, tx)
-					return err
-				})
-				if err != nil {
-					svc.fail(c, "ReceiveMetaWebhook failed to process a reply", err)
+				if _, ok := svc.processReply(c, model.ChannelWhatsApp, in.ID, in.From, in.Text.Body); !ok {
 					return
 				}
 			}
 		}
 	}
 	c.Status(http.StatusOK)
+}
+
+// processReply applies a customer's reply (STOP, START or a name) once per provider message ID.
+// It answers 500 and reports false when it fails, so the provider sends the webhook again.
+func (svc *EngagementService) processReply(c *gin.Context, channel, providerMessageID, from, text string) (string, bool) {
+	ctx := c.Request.Context()
+	msg := loyaltymodel.InboundMessage{
+		ProviderMessageID: providerMessageID,
+		Channel:           channel,
+		Text:              text,
+		NameBonusPoints:   svc.nameBonus(),
+	}
+	if err := svc.findCustomer(c, from, &msg); err != nil {
+		return "", false
+	}
+	var action string
+	err := pgx.BeginFunc(ctx, svc.DB, func(tx pgx.Tx) error {
+		var err error
+		action, err = msg.ProcessInboundMessage(ctx, tx)
+		return err
+	})
+	if err != nil {
+		svc.fail(c, "processReply failed to process a reply", err)
+		return "", false
+	}
+	return action, true
 }
 
 // ReceiveTermiiReport applies an SMS delivery report.

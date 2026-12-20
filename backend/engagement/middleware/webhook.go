@@ -74,3 +74,15 @@ func ValidateMetaVerifyRequest(c *gin.Context) {
 	c.Set(ReqBodyMetaVerify, req)
 	c.Next()
 }
+
+// ValidateSimulatorReply binds a reply typed on the simulator page.
+func ValidateSimulatorReply(c *gin.Context) {
+	req := dto.SimulatorReplyRequest{}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.AbortWithStatusJSON(http.StatusBadRequest, dto.ErrorResponse{Error: dto.CodeValidation, Message: "channel, phone and text are required"})
+		return
+	}
+
+	c.Set(ReqBodySimReply, req)
+	c.Next()
+}

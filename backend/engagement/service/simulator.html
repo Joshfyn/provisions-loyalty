@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Message simulator</title>
+<style>
+  :root { --ink:#1c1f1a; --muted:#6b6f66; --paper:#f6f5f1; --line:#e3e1da; --green:#14532d; --soft:#e6efe8; font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; color: var(--ink); background: var(--paper); }
+  body { margin: 0; }
+  header { padding: 12px 20px; background: var(--green); color: #fff; display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+  header p { margin: 0; opacity: .85; font-size: .9rem; }
+  main { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 16px; padding: 16px; }
+  .phone { background: #fff; border: 1px solid var(--line); border-radius: 16px; display: flex; flex-direction: column; max-height: 78vh; }
+  .phone h2 { margin: 0; padding: 12px 14px; font-size: 1rem; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+  .thread { padding: 12px; overflow-y: auto; display: grid; gap: 10px; flex: 1; }
+  .bubble { max-width: 88%; padding: 10px 12px; border-radius: 12px; background: var(--soft); white-space: pre-wrap; line-height: 1.35; }
+  .bubble.me { justify-self: end; background: #dcf2ff; }
+  .meta { font-size: .75rem; color: var(--muted); margin-top: 4px; }
+  .tpl { font-family: ui-monospace, Menlo, monospace; font-size: .75rem; color: var(--green); }
+  form { display: flex; gap: 8px; padding: 10px; border-top: 1px solid var(--line); }
+  input { flex: 1; min-width: 0; min-height: 42px; padding: 0 12px; border: 1px solid var(--line); border-radius: 10px; font: inherit; }
+  button { min-height: 42px; padding: 0 14px; border: none; border-radius: 10px; background: var(--green); color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
+  .quick { display: flex; gap: 6px; padding: 0 10px 10px; flex-wrap: wrap; }
+  .quick button { min-height: 30px; padding: 0 10px; background: #fff; color: var(--green); border: 1px solid var(--green); font-weight: 500; }
+  .empty { padding: 40px; color: var(--muted); }
+</style>
+</head>
+<body>
+<header>
+  <strong>Message simulator</strong>
+  <p>Local stand-in for WhatsApp and SMS. Messages show here instead of going to a phone. Replies go through the real reply handling.</p>
+</header>
+<main id="phones"><p class="empty">No messages yet. Make a sale for a customer who agreed to messages.</p></main>
+<script>
+const replies = {}
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
+
+function draw(messages) {
+  const byPhone = {}
+  for (const m of messages) (byPhone[m.to] ??= []).push({ ...m, me: false })
+  for (const [phone, list] of Object.entries(replies)) (byPhone[phone] ??= []).push(...list)
+  const root = document.getElementById('phones')
+  if (!Object.keys(byPhone).length) return
+  const focused = document.activeElement?.dataset?.phone
+  const typed = Object.fromEntries([...document.querySelectorAll('input[data-phone]')].map((i) => [i.dataset.phone, i.value]))
+  root.innerHTML = Object.entries(byPhone).map(([phone, list]) => {
+    list.sort((a, b) => new Date(a.sent_at) - new Date(b.sent_at))
+    const channel = list.find((m) => !m.me)?.channel ?? 'whatsapp'
+    const bubbles = list.map((m) => m.me
+      ? `<div class="bubble me">${esc(m.body)}<div class="meta">you replied · ${esc(m.action ?? '')}</div></div>`
+      : `<div class="bubble">${esc(m.body)}${m.template ? `<div class="tpl">${esc(m.template.Name)} (${(m.template.Params ?? []).map(esc).join(' | ')})</div>` : ''}<div class="meta">${esc(m.channel)} · ${new Date(m.sent_at).toLocaleTimeString()}</div></div>`).join('')
+    return `<section class="phone"><h2>${esc(phone)}</h2><div class="thread">${bubbles}</div>
+      <div class="quick">${['STOP', 'START', 'Sample Household'].map((t) => `<button type="button" data-phone="${esc(phone)}" data-channel="${esc(channel)}" data-quick="${esc(t)}">${esc(t)}</button>`).join('')}</div>
+      <form data-phone="${esc(phone)}" data-channel="${esc(channel)}"><input data-phone="${esc(phone)}" placeholder="Reply as the customer" value="${esc(typed[phone] ?? '')}"><button>Send</button></form></section>`
+  }).join('')
+  if (focused) root.querySelector(`input[data-phone="${CSS.escape(focused)}"]`)?.focus()
+}
+
+async function reply(phone, channel, text) {
+  const res = await fetch('/dev/simulator/reply', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ phone, channel, text }) })
+  const body = await res.json().catch(() => ({}))
+  ;(replies[phone] ??= []).push({ me: true, body: text, sent_at: new Date().toISOString(), action: body.action ?? body.message ?? 'failed' })
+  await refresh()
+}
+
+document.addEventListener('submit', (e) => {
+  e.preventDefault()
+  const input = e.target.querySelector('input')
+  if (input.value.trim()) { void reply(e.target.dataset.phone, e.target.dataset.channel, input.value.trim()); input.value = '' }
+})
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-quick]')
+  if (b) void reply(b.dataset.phone, b.dataset.channel, b.dataset.quick)
+})
+
+async function refresh() {
+  const res = await fetch('/dev/simulator/messages')
+  if (res.ok) draw((await res.json()).messages)
+}
+refresh()
+setInterval(refresh, 2000)
+</script>
+</body>
+</html>

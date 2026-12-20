@@ -24,6 +24,15 @@ func NewEngagementRouter(svc *EngagementService) *gin.Engine {
 	hooks.POST("/whatsapp", middleware.ValidateMetaWebhook(svc.MetaAppSecret), svc.ReceiveMetaWebhook)
 	hooks.POST("/sms", middleware.ValidateTermiiReport(svc.TermiiSecret), svc.ReceiveTermiiReport)
 
+	// the simulator only exists when a simulator provider is set, which production refuses
+	if len(svc.simulators()) > 0 {
+		svc.wireSimulators()
+		sim := r.Group("/dev/simulator")
+		sim.GET("", svc.SimulatorPage)
+		sim.GET("/messages", svc.SimulatorMessages)
+		sim.POST("/reply", middleware.ValidateSimulatorReply, svc.SimulatorReply)
+	}
+
 	return r
 }
 

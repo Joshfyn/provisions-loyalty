@@ -25,3 +25,4 @@ Work found while building that is not part of the current ticket.
 
 - [ ] `frontend/`: for production, serve the built app (`frontend/dist`) and the API from one origin, for example behind nginx or from the loyalty service, instead of `vite preview`. The API has no CORS, so the two must share an origin.
 - [ ] `frontend/src/components/SettingsScreen.tsx`: the store name on receipts is fixed to "Provisions Store"; add a field for it.
+- [ ] `frontend/src/components/CustomerPhone.tsx`: the till can't record that a customer agrees to WhatsApp or SMS messages, so consent is set only through `PUT /api/v1/customers/:phone/consent`; add a consent tick at the till.

@@ -28,6 +28,12 @@ func TestBuildSenders(t *testing.T) {
 		{name: "console senders run locally", args: func() SenderConfig { return SenderConfig{} }, provider: sender.ProviderConsole},
 		{name: "production refuses the console WhatsApp sender", args: func() SenderConfig { cfg := real; cfg.Production = true; cfg.WhatsAppProvider = "console"; return cfg }, expected: ErrConsoleInProduction},
 		{name: "production refuses the console SMS sender", args: func() SenderConfig { cfg := real; cfg.Production = true; cfg.SMSProvider = ""; return cfg }, expected: ErrConsoleInProduction},
+		{name: "production refuses the simulator", args: func() SenderConfig {
+			cfg := real
+			cfg.Production = true
+			cfg.WhatsAppProvider = "simulator"
+			return cfg
+		}, expected: ErrConsoleInProduction},
 		{name: "production starts with real providers", args: func() SenderConfig { cfg := real; cfg.Production = true; return cfg }, provider: sender.ProviderMeta},
 		{name: "a real provider needs its keys", args: func() SenderConfig { cfg := real; cfg.MetaToken = ""; return cfg }, expected: ErrMissingSenderKey},
 	}

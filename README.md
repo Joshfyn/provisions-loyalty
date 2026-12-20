@@ -4,6 +4,7 @@
 
 - Go 1.25
 - PostgreSQL 16 with `psql`
+- Node 22 with `npm`, for the cashier app and owner dashboard
 
 ## 1. Create the databases
 
@@ -114,7 +115,7 @@ cd backend
 ENGAGEMENT_SERVICE_PORT=8081 go run engagement/main.go
 ```
 
-With no provider set it uses console senders, which print each message instead of sending it. To send for real, set `WHATSAPP_PROVIDER=meta` with `META_TOKEN`, `META_PHONE_NUMBER_ID`, `META_APP_SECRET` and `META_VERIFY_TOKEN`, and `SMS_PROVIDER=termii` with `TERMII_API_KEY`, `TERMII_SENDER_ID` and `TERMII_WEBHOOK_SECRET`. With `ENV=prod` it refuses to start with console senders. Set `OWNER_WHATSAPP_NUMBER` to send low-stock alerts to the owner.
+With no provider set it uses console senders, which print each message instead of sending it. To try messages without a WhatsApp or SMS account, use the simulator (see "Test messages without Meta" below). To send for real, set `WHATSAPP_PROVIDER=meta` with `META_TOKEN`, `META_PHONE_NUMBER_ID`, `META_APP_SECRET` and `META_VERIFY_TOKEN`, and `SMS_PROVIDER=termii` with `TERMII_API_KEY`, `TERMII_SENDER_ID` and `TERMII_WEBHOOK_SECRET`. With `ENV=prod` it refuses to start with console or simulator senders. Set `OWNER_WHATSAPP_NUMBER` to send low-stock alerts to the owner.
 
 You can run more than one copy; no message is sent twice.
 
@@ -139,14 +140,78 @@ go run ./import-products -file items.csv
 
 The CSV columns are `sku,name,category,unit_type,unit_price_kobo,plu,barcodes`, with several barcodes separated by `|`. If any row is bad, nothing is imported and every bad row is listed with its line number.
 
+## Test messages without Meta
+
+The simulator stands in for WhatsApp and SMS until you have accounts. Nothing leaves your computer.
+
+1. Start the loyalty service (step 4).
+2. Start the messaging service with the simulator:
+
+   ```bash
+   cd backend
+   WHATSAPP_PROVIDER=simulator SMS_PROVIDER=simulator ENGAGEMENT_SERVICE_PORT=8081 go run engagement/main.go
+   ```
+
+3. Open http://localhost:8081/dev/simulator. It shows one phone per customer.
+4. On the till, make a sale for a customer with a test number such as `08012345601`.
+5. Record that this customer agreed to WhatsApp messages. The till has no screen for this yet, so use the owner key:
+
+   ```bash
+   curl -X PUT localhost:8080/api/v1/customers/08012345601/consent \
+     -H "X-OWNER-KEY: $OWNER_API_KEY" -H "Content-Type: application/json" \
+     -d '{"channel":"whatsapp","granted":true}'
+   ```
+
+6. Make another sale for the same number. Within a few seconds its receipt shows on the page, and because it is a second visit, a name request shows too.
+7. Reply on the page as the customer. The reply goes through the same handling as a real WhatsApp reply:
+   - a name, such as `Sample Household`, saves the name and adds the bonus points once;
+   - `STOP` turns messages off for that channel, and the next sale sends nothing;
+   - `START` turns them back on.
+
+Each simulated message is marked delivered about a second after it is sent, as Meta's delivery report would do. The page keeps the last 300 messages in memory and is empty after a restart. The page and its routes only exist when a simulator is set, and `ENV=prod` refuses to start with one.
+
 ## 5. Run the tests
 
+### Backend
+
+1. Start PostgreSQL and make sure the `loyalty_test` database exists (step 1).
+2. Build the test database once, and again after adding a migration:
+
+   ```bash
+   SKIP_SEED=1 DATABASE_URL=postgres://loyalty:loyalty_dev_password@localhost:5432/loyalty_test ./scripts/db-reset.sh
+   ```
+
+3. Run every test:
+
+   ```bash
+   cd backend
+   export TEST_DATABASE_URL=postgres://loyalty:loyalty_dev_password@localhost:5432/loyalty_test
+   make vet
+   make test
+   ```
+
+   `make test` first installs mockery if needed and makes the mocks in each `mocks/` folder, then runs every test. Every package line should end in `ok`.
+
+4. To run the tests for one endpoint, name its test method:
+
+   ```bash
+   go test ./loyalty/service -run 'TestRun/TestSyncTransactions' -count=1 -v
+   go test ./engagement/service -run 'TestRun/TestSimulatorReply' -count=1 -v
+   ```
+
+Without `TEST_DATABASE_URL`, only the tests in `lib/` run and the API tests are skipped. The tests don't need Redis, Meta or Termii: they use mocks. Each test uses its own random test phone numbers, so tests can run in any order and on a database that already has test rows.
+
+If a test fails with "connection refused", PostgreSQL is not running. If it fails with a missing table or column, run step 2 again. If it fails with a missing `mocks` package, run `make generate`.
+
+### Cashier app and owner dashboard
+
 ```bash
-cd backend
-make generate
-TEST_DATABASE_URL=postgres://loyalty:loyalty_dev_password@localhost:5432/loyalty_test go test ./...
+cd frontend
+npm install
+npm test
+npm run build
 ```
 
-`make generate` installs mockery and makes the mocks in each `mocks/` folder. Run it after cloning and after changing any `interface.go`. `make test` does both steps.
+`npm test` checks prices against `docs/fixtures/pricing.json` (the same cases the backend checks), weights and phone numbers, that sales survive closing the app, sync and its back-off, scanning and receipts. These tests need no server or database.
 
-Without `TEST_DATABASE_URL`, only the unit tests in `lib/` run. The tests don't need Redis; it is mocked.
+The full list of test cases, with what each one proves and how to run it, is at https://claude.ai/artifact/RSS5WBBQSgZfYri9VVGXvW (private until you share it).

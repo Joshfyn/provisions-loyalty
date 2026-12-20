@@ -7,8 +7,8 @@ import (
 	"provisions-loyalty/lib/sender"
 )
 
-// ErrConsoleInProduction stops production from starting with a sender that only prints.
-var ErrConsoleInProduction = errors.New("console senders are not allowed when ENV=prod")
+// ErrConsoleInProduction stops production from starting with a sender that only prints or simulates.
+var ErrConsoleInProduction = errors.New("console and simulator senders are not allowed when ENV=prod")
 
 // ErrMissingSenderKey is returned when a real provider is chosen without its keys.
 var ErrMissingSenderKey = errors.New("sender key is missing")
@@ -46,6 +46,11 @@ func buildWhatsApp(cfg SenderConfig) (sender.ISender, error) {
 			return nil, ErrConsoleInProduction
 		}
 		return sender.NewConsole("whatsapp"), nil
+	case sender.ProviderSimulator:
+		if cfg.Production {
+			return nil, ErrConsoleInProduction
+		}
+		return sender.NewSimulator("whatsapp"), nil
 	case sender.ProviderMeta:
 		if cfg.MetaToken == "" || cfg.MetaPhoneNumberID == "" || cfg.MetaAppSecret == "" {
 			return nil, fmt.Errorf("%w: set META_TOKEN, META_PHONE_NUMBER_ID and META_APP_SECRET", ErrMissingSenderKey)
@@ -62,6 +67,11 @@ func buildSMS(cfg SenderConfig) (sender.ISender, error) {
 			return nil, ErrConsoleInProduction
 		}
 		return sender.NewConsole("sms"), nil
+	case sender.ProviderSimulator:
+		if cfg.Production {
+			return nil, ErrConsoleInProduction
+		}
+		return sender.NewSimulator("sms"), nil
 	case sender.ProviderTermii:
 		if cfg.TermiiAPIKey == "" || cfg.TermiiSenderID == "" || cfg.TermiiWebhookToken == "" {
 			return nil, fmt.Errorf("%w: set TERMII_API_KEY, TERMII_SENDER_ID and TERMII_WEBHOOK_SECRET", ErrMissingSenderKey)

@@ -34,3 +34,10 @@ type MetaVerifyRequest struct {
 	VerifyToken string `form:"hub.verify_token"`
 	Challenge   string `form:"hub.challenge"`
 }
+
+// SimulatorReplyRequest is a reply typed on the simulator page, as if the customer sent it.
+type SimulatorReplyRequest struct {
+	Channel string `json:"channel" binding:"required,oneof=whatsapp sms"`
+	Phone   string `json:"phone" binding:"required,max=32"`
+	Text    string `json:"text" binding:"required,max=4096"`
+}
