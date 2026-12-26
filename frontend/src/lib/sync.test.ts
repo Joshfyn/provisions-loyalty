@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto'
 
 import { describe, expect, it } from 'vitest'
 
-import { getSyncState, listPending, listRejected, openTillDB, saveSettings, type TillDatabase } from './db'
+import { getSyncState, listPending, listRejected, openTillDB, queueConsent, saveSettings, type TillDatabase } from './db'
 import { finishSale } from './sales'
 import { hasClockWarning, retryDelay, syncOutbox } from './sync'
 
@@ -99,5 +99,27 @@ describe('syncOutbox', () => {
     await syncOutbox(db, server.fetcher)
 
     expect(hasClockWarning(await getSyncState(db))).toBe(true)
+  })
+})
+
+describe('consent taken at the till', () => {
+  it('is sent after the sales and kept while the server does not know the customer yet', async () => {
+    const db = await tillWithSales('sync-consent', 1)
+    await queueConsent(db, '+2348012345601', 'whatsapp')
+    let answer = 404
+    const sales = fakeServer([{ status: 200 }, { status: 200 }]).fetcher
+    const fetcher = (async (url: string, init?: RequestInit) => {
+      if (String(url).includes('/consent')) {
+        return new Response('{}', { status: answer, headers: { 'X-Request-ID': 'test' } })
+      }
+      return sales(url, init)
+    }) as typeof fetch
+
+    await syncOutbox(db, fetcher)
+    expect(await db.count('consents')).toBe(1)
+
+    answer = 200
+    await syncOutbox(db, fetcher)
+    expect(await db.count('consents')).toBe(0)
   })
 })

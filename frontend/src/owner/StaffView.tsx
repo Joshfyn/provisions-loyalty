@@ -19,6 +19,8 @@ export default function StaffView() {
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
+  const [pinFor, setPinFor] = useState<string | null>(null)
+  const [newPin, setNewPin] = useState('')
 
   const load = useCallback(async () => {
     try {
@@ -63,13 +65,15 @@ export default function StaffView() {
     }
   }
 
-  function newPIN(member: StaffMember) {
-    const next = window.prompt(`New PIN for ${member.name} (4 to 8 digits)`)
-    if (next && /^\d{4,8}$/.test(next)) {
-      void change(member, { pin: next }, `${member.name} has a new PIN and was logged out.`)
-    } else if (next) {
+  async function savePIN(e: FormEvent, member: StaffMember) {
+    e.preventDefault()
+    if (!/^\d{4,8}$/.test(newPin)) {
       setError('A PIN is 4 to 8 digits.')
+      return
     }
+    await change(member, { pin: newPin }, `${member.name} has a new PIN and was logged out.`)
+    setPinFor(null)
+    setNewPin('')
   }
 
   return (
@@ -88,7 +92,7 @@ export default function StaffView() {
           </label>
           <label>
             PIN (4 to 8 digits)
-            <input id="staff-pin" inputMode="numeric" value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 8))} required />
+            <input id="staff-pin" type="password" autoComplete="new-password" inputMode="numeric" value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 8))} required />
           </label>
         </div>
         <div className="actions">
@@ -102,16 +106,34 @@ export default function StaffView() {
         {staff.length === 0 && <p className="muted">No staff yet.</p>}
         <ul className="rows">
           {staff.map((m) => (
-            <li key={m.id}>
+            <li key={m.id} className="staff-row">
               <span>
                 {m.name} <span className="muted">· {m.username}{!m.is_active && ' · switched off'}</span>
               </span>
+              {pinFor === m.id ? (
+                <form className="row-end" onSubmit={(e) => void savePIN(e, m)}>
+                  <input
+                    type="password"
+                    inputMode="numeric"
+                    autoComplete="new-password"
+                    aria-label={`New PIN for ${m.name}`}
+                    placeholder="New PIN"
+                    className="pin-input"
+                    value={newPin}
+                    onChange={(e) => setNewPin(e.target.value.replace(/\D/g, '').slice(0, 8))}
+                    autoFocus
+                  />
+                  <button type="submit" className="primary" disabled={newPin.length < 4}>Save</button>
+                  <button type="button" onClick={() => { setPinFor(null); setNewPin('') }}>Cancel</button>
+                </form>
+              ) : (
               <span className="row-end">
-                {m.is_active && <button type="button" className="link" onClick={() => newPIN(m)}>New PIN</button>}
+                {m.is_active && <button type="button" className="link" onClick={() => { setPinFor(m.id); setNewPin(''); setError('') }}>New PIN</button>}
                 <button type="button" className="link" onClick={() => void change(m, { is_active: !m.is_active }, m.is_active ? `${m.name} is switched off.` : `${m.name} is switched back on.`)}>
                   {m.is_active ? 'Switch off' : 'Switch on'}
                 </button>
               </span>
+              )}
             </li>
           ))}
         </ul>

@@ -2,13 +2,14 @@ package dto
 
 // Error codes for supplier and purchase-order endpoints.
 const (
-	CodeSupplierExists     = "supplier_exists"
-	CodeUnknownProduct     = "unknown_product"
-	CodeUnknownLine        = "unknown_line"
-	CodeOrderNotEditable   = "order_not_editable"
-	CodeOrderNotReceivable = "order_not_receivable"
-	CodeOverReceipt        = "over_receipt"
-	CodeOverReturn         = "over_return"
+	CodeSupplierExists      = "supplier_exists"
+	CodeUnknownProduct      = "unknown_product"
+	CodeUnknownLine         = "unknown_line"
+	CodeOrderNotEditable    = "order_not_editable"
+	CodeOrderNotReceivable  = "order_not_receivable"
+	CodeOverReceipt         = "over_receipt"
+	CodeOverReturn          = "over_return"
+	CodeOrderNotCancellable = "order_not_cancellable"
 )
 
 // CreateSupplierRequest is the body for adding a supplier.
@@ -55,7 +56,7 @@ type StockEventRequest struct {
 	Lines          []LineQuantityRequest `json:"lines" binding:"required,min=1,max=200,dive"`
 }
 
-// ListOrdersRequest picks which orders to list: draft, open or done.
+// ListOrdersRequest picks which orders to list: draft, open, done or cancelled.
 type ListOrdersRequest struct {
-	Status string `form:"status" binding:"omitempty,oneof=draft open done"`
+	Status string `form:"status" binding:"omitempty,oneof=draft open done cancelled"`
 }

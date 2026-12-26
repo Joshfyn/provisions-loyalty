@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 
-import { recordUnknownBarcode, type PaperWidth, type PaymentMethod, type Product, type TillDatabase } from '../lib/db'
+import { queueConsent, recordUnknownBarcode, type PaperWidth, type PaymentMethod, type Product, type TillDatabase } from '../lib/db'
 import type { ReceiptInput } from '../lib/receipt'
 import { formatNaira } from '../lib/money'
 import { cartTotal, finishSale, lineTotal, SaleError, type CartLine } from '../lib/sales'
@@ -39,6 +39,7 @@ export default function SaleScreen({ db, products, available, index, scaleLayout
   const [search, setSearch] = useState('')
   const [weighing, setWeighing] = useState<Product | null>(null)
   const [customer, setCustomer] = useState<Customer>({ kind: 'none' })
+  const [consent, setConsent] = useState(false)
   const [payment, setPayment] = useState<PaymentMethod | null>(null)
   const [message, setMessage] = useState<{ kind: 'error' | 'done'; text: string } | null>(null)
   const [saving, setSaving] = useState(false)
@@ -140,9 +141,13 @@ export default function SaleScreen({ db, products, available, index, scaleLayout
     setSaving(true)
     try {
       const sale = await finishSale(db, lines, customer.kind === 'phone' ? customer.e164 : null, payment)
+      if (consent && customer.kind === 'phone') {
+        await queueConsent(db, customer.e164, 'whatsapp')
+      }
       onReceipt({ storeName, saleID: sale.idempotency_key, when: new Date(sale.occurred_at), lines, paymentMethod: sale.payment_method, customerPhone: sale.customer_phone })
       setLines([])
       setCustomer({ kind: 'none' })
+      setConsent(false)
       setPayment(null)
       setMessage({ kind: 'done', text: `Sale saved: ${formatNaira(sale.total_amount_kobo)}` })
       onSaleFinished()
@@ -226,7 +231,7 @@ export default function SaleScreen({ db, products, available, index, scaleLayout
           <strong>{formatNaira(total)}</strong>
         </div>
 
-        <CustomerPhone customer={customer} onChange={setCustomer} />
+        <CustomerPhone customer={customer} onChange={setCustomer} consent={consent} onConsent={setConsent} />
 
         <div className="payments" role="group" aria-label="Payment method">
           {PAYMENTS.map((p) => (

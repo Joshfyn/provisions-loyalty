@@ -7,18 +7,29 @@ export type Customer = { kind: 'none' } | { kind: 'typed' } | { kind: 'walk-in' 
 interface Props {
   customer: Customer
   onChange: (customer: Customer) => void
+  // consent is whether the customer agrees to WhatsApp messages, asked once their phone is confirmed
+  consent: boolean
+  onConsent: (consent: boolean) => void
 }
 
 /** CustomerPhone takes an optional phone, shows it as +234… to confirm, and lets a walk-in skip with one tap. */
-export default function CustomerPhone({ customer, onChange }: Props) {
+export default function CustomerPhone({ customer, onChange, consent, onConsent }: Props) {
   const [text, setText] = useState('')
   const e164 = normalizePhone(text)
 
   if (customer.kind === 'walk-in' || customer.kind === 'phone') {
     return (
       <div className="customer chosen">
-        <span>{customer.kind === 'walk-in' ? 'Walk-in customer' : `Points to ${displayPhone(customer.e164)}`}</span>
-        <button type="button" className="link" onClick={() => { setText(''); onChange({ kind: 'none' }) }}>Change</button>
+        <div className="customer-row">
+          <span>{customer.kind === 'walk-in' ? 'Walk-in customer' : `Points to ${displayPhone(customer.e164)}`}</span>
+          <button type="button" className="link" onClick={() => { setText(''); onConsent(false); onChange({ kind: 'none' }) }}>Change</button>
+        </div>
+        {customer.kind === 'phone' && (
+          <label className="consent">
+            <input type="checkbox" checked={consent} onChange={(e) => onConsent(e.target.checked)} />
+            Customer agrees to WhatsApp messages: receipts, rewards and offers
+          </label>
+        )}
       </div>
     )
   }

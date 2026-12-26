@@ -106,7 +106,7 @@ func ValidateOrderIDParam(c *gin.Context) {
 func ValidateListOrdersRequest(c *gin.Context) {
 	req := dto.ListOrdersRequest{}
 	if err := c.ShouldBindQuery(&req); err != nil {
-		abortValidation(c, "status must be draft, open or done")
+		abortValidation(c, "status must be draft, open, done or cancelled")
 		return
 	}
 	if req.Status == "" {

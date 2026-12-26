@@ -280,3 +280,36 @@
 button.link.left {
   justify-self: start;
 }
+
+button.danger {
+  background: var(--red);
+  border-color: var(--red);
+  color: #fff;
+  font-weight: 600;
+}
+
+button.danger-link {
+  border-color: transparent;
+  background: none;
+  color: var(--red);
+  text-decoration: underline;
+}
+
+.edit-row {
+  align-items: end;
+}
+
+.edit-row .link {
+  justify-self: start;
+  min-height: 48px;
+}
+
+.staff-row {
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.pin-input {
+  width: 140px;
+  min-height: 44px;
+}

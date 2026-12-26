@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 
 import { getSettings, listUnknownBarcodes, saveSettings, type PaperWidth, type TillDatabase, type UnknownBarcode } from '../lib/db'
 import { SCALE_LAYOUTS, type ScaleLayout } from '../lib/scan'
@@ -19,11 +19,14 @@ export default function SettingsScreen({ db, onBack, onSaved }: Props) {
   const [unknown, setUnknown] = useState<UnknownBarcode[]>([])
   const [copied, setCopied] = useState(false)
   const [paper, setPaper] = useState<PaperWidth>(80)
+  const [storeName, setStoreName] = useState('')
+  const [nameSaved, setNameSaved] = useState(false)
 
   useEffect(() => {
     void getSettings(db).then((s) => {
       setLayout(layoutKey(s?.scaleLayout))
       setPaper(s?.paperWidth ?? 80)
+      setStoreName(s?.storeName ?? 'Provisions Store')
     })
     void listUnknownBarcodes(db).then(setUnknown)
   }, [db])
@@ -46,6 +49,16 @@ export default function SettingsScreen({ db, onBack, onSaved }: Props) {
     }
   }
 
+  async function saveStoreName(e: FormEvent) {
+    e.preventDefault()
+    const settings = await getSettings(db)
+    if (settings && storeName.trim()) {
+      await saveSettings(db, { ...settings, storeName: storeName.trim() })
+      setNameSaved(true)
+      onSaved()
+    }
+  }
+
   async function copy() {
     const rows = unknown.map((u) => [u.code, u.picked_sku ?? '', String(u.times_scanned), u.first_seen_at].join(','))
     await navigator.clipboard.writeText(['barcode,picked_sku,times_scanned,first_seen_at', ...rows].join('\n') + '\n')
@@ -58,6 +71,16 @@ export default function SettingsScreen({ db, onBack, onSaved }: Props) {
         <button type="button" onClick={onBack}>Back to sale</button>
         <h1>Till settings</h1>
       </div>
+
+      <form className="card settings-block" onSubmit={(e) => void saveStoreName(e)}>
+        <h2>Store name</h2>
+        <p className="muted">Printed at the top of every receipt from this till.</p>
+        <div className="customer-row">
+          <input id="store-name" aria-label="Store name" maxLength={40} value={storeName} onChange={(e) => { setStoreName(e.target.value); setNameSaved(false) }} required />
+          <button type="submit" className="primary">Save</button>
+        </div>
+        {nameSaved && <p className="done" role="status">Saved.</p>}
+      </form>
 
       <section className="card settings-block">
         <h2>Receipt printer</h2>

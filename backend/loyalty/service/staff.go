@@ -17,6 +17,15 @@ import (
 	"provisions-loyalty/loyalty/model"
 )
 
+// dummyPINHash is checked when a username is unknown, so the answer takes as long as a wrong PIN.
+var dummyPINHash = func() string {
+	hash, err := ownerauth.HashPassword("not-a-real-pin")
+	if err != nil {
+		panic(err)
+	}
+	return hash
+}()
+
 const (
 	// StaffCookie holds a staff member's session token.
 	StaffCookie        = "staff_session"
@@ -62,6 +71,8 @@ func (svc *LoyaltyService) StaffLogin(c *gin.Context) {
 	})
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
+		// check against a dummy hash so an unknown username takes as long as a wrong PIN
+		_, _ = ownerauth.VerifyPassword(req.PIN, dummyPINHash)
 		respondWithError(c, http.StatusUnauthorized, dto.CodeUnauthorized, "wrong username or PIN")
 		return
 	case errors.Is(err, model.ErrStaffLocked):

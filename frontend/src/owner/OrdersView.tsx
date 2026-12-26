@@ -6,7 +6,7 @@ import ProductSearch from '../receive/ProductSearch'
 import type { FoundProduct } from '../receive/types'
 import { ownerFetch } from './api'
 
-type Group = 'draft' | 'open' | 'done'
+type Group = 'draft' | 'open' | 'done' | 'cancelled'
 
 interface OrderSummary {
   id: string
@@ -60,9 +60,10 @@ const GROUPS: { key: Group; label: string }[] = [
   { key: 'open', label: 'Waiting for delivery' },
   { key: 'draft', label: 'Drafts' },
   { key: 'done', label: 'Received' },
+  { key: 'cancelled', label: 'Cancelled' },
 ]
 
-const STATUS: Record<string, string> = { draft: 'Draft', ordered: 'Sent', part_received: 'Part received', received: 'Received' }
+const STATUS: Record<string, string> = { draft: 'Draft', ordered: 'Sent', part_received: 'Part received', received: 'Received', cancelled: 'Cancelled' }
 
 function day(iso: string): string {
   return new Date(iso).toLocaleDateString('en-NG', { day: 'numeric', month: 'short', year: 'numeric' })
@@ -285,10 +286,98 @@ function OrderForm({ draft, onDone, onCancel }: { draft?: Order; onDone: (id: st
   )
 }
 
+interface Suggestion {
+  id: number
+  sku: string
+  name: string
+  unit_type: UnitType
+  supplier: string
+  pack_name: string | null
+  pack_quantity: number
+  sold_28d: number
+  on_hand: number
+  packs: number
+}
+
+/** Suggestions shows what the system thinks should be ordered, from sales, lead time and low levels, and turns one into a draft. */
+function Suggestions({ onDraft }: { onDraft: (id: string) => void }) {
+  const [list, setList] = useState<Suggestion[] | null>(null)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  const load = useCallback(async () => {
+    try {
+      setList((await ownerFetch<{ suggestions: Suggestion[] }>('/api/v1/reorder-suggestions')).suggestions)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not load suggestions.')
+    }
+  }, [])
+
+  useEffect(() => {
+    void load()
+  }, [load])
+
+  async function build() {
+    setBusy(true)
+    setError('')
+    try {
+      await ownerFetch('/api/v1/reorder-suggestions/build', { method: 'POST' })
+      await load()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not work out suggestions.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function accept(s: Suggestion) {
+    setBusy(true)
+    setError('')
+    try {
+      const body = await ownerFetch<{ purchase_order: { id: string } }>(`/api/v1/reorder-suggestions/${s.id}/accept`, { method: 'POST' })
+      onDraft(body.purchase_order.id)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not make the order.')
+      setBusy(false)
+    }
+  }
+
+  const amount = (u: UnitType, q: number) => (u === 'weight_grams' ? `${q / 1000} kg` : `${q}`)
+
+  return (
+    <section className="card stack">
+      <div className="line-head">
+        <h3>Suggested orders</h3>
+        <button type="button" disabled={busy} onClick={() => void build()}>{busy ? 'Working…' : 'Work out suggestions'}</button>
+      </div>
+      <p className="hint">Worked out from the last 28 days of sales, each supplier's delivery time and the low levels you set. Only items with a low level and a supplier get suggestions.</p>
+      {error && <p className="error" role="alert">{error}</p>}
+      {list && list.length === 0 && <p className="muted">Nothing to suggest right now.</p>}
+      {list && list.length > 0 && (
+        <ul className="rows">
+          {list.map((s) => (
+            <li key={s.id}>
+              <span>
+                <strong>{s.name}</strong>
+                <span className="muted">
+                  {' · '}
+                  {s.pack_name ? `${s.packs} × ${s.pack_name}` : amount(s.unit_type, s.packs * s.pack_quantity)} from {s.supplier} · {amount(s.unit_type, s.on_hand)} on hand · {amount(s.unit_type, s.sold_28d)} sold in 28 days
+                </span>
+              </span>
+              <button type="button" className="link" disabled={busy} onClick={() => void accept(s)}>Make draft order</button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  )
+}
+
 /** OrderDetail shows one order with what has arrived, and lets the owner change or send a draft. */
 function OrderDetail({ id, onBack, onEdit }: { id: string; onBack: () => void; onEdit: (order: Order) => void }) {
   const [order, setOrder] = useState<Order | null>(null)
   const [error, setError] = useState('')
+  const [confirmCancel, setConfirmCancel] = useState(false)
 
   const load = useCallback(() => {
     ownerFetch<Order>(`/api/v1/purchase-orders/${id}`)
@@ -302,6 +391,16 @@ function OrderDetail({ id, onBack, onEdit }: { id: string; onBack: () => void; o
     () => order?.lines.reduce((sum, l) => sum + (l.unit_cost_kobo === null ? 0 : lineCost(l.unit_type, l.pack_name, l.quantity_ordered, l.unit_cost_kobo)), 0) ?? 0,
     [order],
   )
+
+  async function cancel() {
+    try {
+      await ownerFetch(`/api/v1/purchase-orders/${id}/cancel`, { method: 'POST' })
+      setConfirmCancel(false)
+      load()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not cancel the order.')
+    }
+  }
 
   async function send() {
     try {
@@ -320,7 +419,7 @@ function OrderDetail({ id, onBack, onEdit }: { id: string; onBack: () => void; o
       <div className="title-row">
         <button type="button" className="link" onClick={onBack}>← Orders</button>
         <h2>{order.supplier}</h2>
-        <span className={`status-pill ${order.status === 'received' ? 'ok' : 'low'}`}>{STATUS[order.status] ?? order.status}</span>
+        <span className={`status-pill ${order.status === 'received' ? 'ok' : order.status === 'cancelled' ? 'out' : 'low'}`}>{STATUS[order.status] ?? order.status}</span>
       </div>
       <p className="muted">
         Made {day(order.created_at)}
@@ -344,13 +443,30 @@ function OrderDetail({ id, onBack, onEdit }: { id: string; onBack: () => void; o
       <p className="order-total">
         Total <strong>{formatNaira(total)}</strong>
       </p>
+      {order.status === 'draft' && order.lines.some((l) => !l.unit_cost_kobo) && (
+        <p className="notice">Some costs are ₦0, because this supplier has no earlier price for them. Tap Change to enter the costs before sending.</p>
+      )}
       {order.status === 'draft' && (
         <div className="actions">
           <button type="button" onClick={() => onEdit(order)}>Change</button>
           <button type="button" className="primary" onClick={() => void send()}>Send to supplier</button>
         </div>
       )}
-      {order.status !== 'draft' && order.status !== 'received' && <p className="hint">Staff receive this order on the receiving screen when it arrives.</p>}
+      {(order.status === 'ordered' || order.status === 'part_received') && <p className="hint">Staff receive this order on the receiving screen when it arrives.</p>}
+      {(order.status === 'draft' || order.status === 'ordered') && !confirmCancel && (
+        <div className="actions">
+          <button type="button" className="danger-link" onClick={() => setConfirmCancel(true)}>Cancel order</button>
+        </div>
+      )}
+      {confirmCancel && (
+        <div className="link-box stack">
+          <p>Cancel this order? It leaves the receiving screen, and nothing can be received against it.</p>
+          <div className="actions">
+            <button type="button" onClick={() => setConfirmCancel(false)}>Keep it</button>
+            <button type="button" className="danger" onClick={() => void cancel()}>Yes, cancel</button>
+          </div>
+        </div>
+      )}
     </section>
   )
 }
@@ -404,7 +520,7 @@ export default function OrdersView() {
         {error && <p className="error" role="alert">{error}</p>}
         {orders && orders.length === 0 && <p className="muted">No orders here.</p>}
         {orders && orders.length > 0 && (
-          <ul className="stock-list">
+          <ul className="stock-list" aria-label="Orders">
             {orders.map((o) => (
               <li key={o.id}>
                 <button type="button" onClick={() => setView({ kind: 'detail', id: o.id })}>
@@ -415,7 +531,7 @@ export default function OrdersView() {
                       {o.reference && ` · Ref ${o.reference}`}
                     </span>
                   </span>
-                  <span className="stock-qty"><span className={`status-pill ${o.status === 'received' ? 'ok' : 'low'}`}>{STATUS[o.status] ?? o.status}</span></span>
+                  <span className="stock-qty"><span className={`status-pill ${o.status === 'received' ? 'ok' : o.status === 'cancelled' ? 'out' : 'low'}`}>{STATUS[o.status] ?? o.status}</span></span>
                   <span className="stock-value">{formatNaira(o.total_cost_kobo)}</span>
                 </button>
               </li>
@@ -423,6 +539,7 @@ export default function OrdersView() {
           </ul>
         )}
       </section>
+      <Suggestions onDraft={(id) => setView({ kind: 'detail', id })} />
     </main>
   )
 }

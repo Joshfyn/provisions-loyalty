@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 
 import { formatNaira } from '../lib/money'
-import type { UnitType } from '../lib/receiving'
+import { parseNaira, type UnitType } from '../lib/receiving'
 import { formatGrams, parseWeight } from '../lib/weight'
 import AddProductForm from './AddProductForm'
 import { ownerFetch } from './api'
@@ -145,10 +145,154 @@ function LowLevelForm({ detail, onSaved }: { detail: StockDetail; onSaved: () =>
   )
 }
 
+/** EditProductForm changes a product's name, category, price, PLU, packs and barcodes, or stops selling it. */
+function EditProductForm({ detail, onSaved, onCancel }: { detail: StockDetail; onSaved: (delisted: boolean) => void; onCancel: () => void }) {
+  const p = detail.product
+  const u = p.unit_type
+  const [name, setName] = useState(p.name)
+  const [category, setCategory] = useState(p.category)
+  const [price, setPrice] = useState(String(p.unit_price_kobo / 100))
+  const [plu, setPlu] = useState(p.plu ?? '')
+  const [packs, setPacks] = useState(p.pack_sizes.map((s) => ({ name: s.name, size: u === 'weight_grams' ? String(s.quantity_or_grams / 1000) : String(s.quantity_or_grams) })))
+  const [barcodes, setBarcodes] = useState(p.barcodes.map((b) => ({ code: b.gtin.replace(/^0+(?=\d{8})/, ''), pack: b.pack_name ?? '' })))
+  const [confirmStop, setConfirmStop] = useState(false)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  async function patch(body: Record<string, unknown>, delisted: boolean) {
+    setBusy(true)
+    setError('')
+    try {
+      await ownerFetch(`/api/v1/products/${encodeURIComponent(p.sku)}`, { method: 'PATCH', body: JSON.stringify(body) })
+      onSaved(delisted)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not save.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  function save(e: FormEvent) {
+    e.preventDefault()
+    const priceKobo = parseNaira(price)
+    if (priceKobo === null) {
+      setError('Enter the selling price in naira, such as 8,500.')
+      return
+    }
+    const packSizes: { name: string; quantity_or_grams: number }[] = []
+    for (const pk of packs.filter((x) => x.name.trim())) {
+      const size = u === 'weight_grams' ? parseWeight(pk.size, 'kg') : /^\d{1,6}$/.test(pk.size.trim()) ? Number(pk.size) : null
+      if (!size) {
+        setError(`Check the size of the pack "${pk.name}".`)
+        return
+      }
+      packSizes.push({ name: pk.name.trim(), quantity_or_grams: size })
+    }
+    const codes = barcodes.filter((b) => b.code.trim())
+    if (codes.some((b) => b.pack && !packSizes.some((pk) => pk.name === b.pack))) {
+      setError('A barcode points to a pack that is no longer listed.')
+      return
+    }
+    void patch(
+      {
+        name: name.trim(),
+        category: category.trim(),
+        unit_price_kobo: priceKobo,
+        ...(u === 'weight_grams' ? (plu.trim() ? { plu: plu.trim() } : { clear_plu: true }) : {}),
+        pack_sizes: packSizes,
+        barcodes: codes.map((b) => ({ code: b.code.trim(), ...(b.pack ? { pack_name: b.pack } : {}) })),
+      },
+      false,
+    )
+  }
+
+  return (
+    <form className="card stack" onSubmit={save}>
+      <h3>Edit product</h3>
+      <div className="form-row">
+        <label>
+          Name
+          <input id="edit-name" value={name} maxLength={120} onChange={(e) => setName(e.target.value)} required />
+        </label>
+        <label>
+          Category
+          <input id="edit-category" value={category} maxLength={60} onChange={(e) => setCategory(e.target.value)} required />
+        </label>
+        <label>
+          {u === 'weight_grams' ? 'Selling price per kg (₦)' : 'Selling price per item (₦)'}
+          <input id="edit-price" inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} required />
+        </label>
+        {u === 'weight_grams' && (
+          <label>
+            Scale PLU
+            <input id="edit-plu" inputMode="numeric" maxLength={5} value={plu} onChange={(e) => setPlu(e.target.value.replace(/\D/g, ''))} />
+          </label>
+        )}
+      </div>
+      <p className="hint">The SKU ({p.sku}) and whether it is sold by weight can't change. A new price reaches the tills within an hour, or when they reload.</p>
+
+      <h3>Packs</h3>
+      {packs.map((pk, i) => (
+        <div key={i} className="form-row edit-row">
+          <label>
+            Pack name
+            <input aria-label={`Pack ${i + 1} name`} value={pk.name} maxLength={60} onChange={(e) => setPacks(packs.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))} />
+          </label>
+          <label>
+            {u === 'weight_grams' ? 'Weight (kg)' : 'Items in it'}
+            <input aria-label={`Pack ${i + 1} size`} inputMode="decimal" value={pk.size} onChange={(e) => setPacks(packs.map((x, j) => (j === i ? { ...x, size: e.target.value } : x)))} />
+          </label>
+          <button type="button" className="link" onClick={() => setPacks(packs.filter((_, j) => j !== i))}>Remove</button>
+        </div>
+      ))}
+      <button type="button" className="link left" onClick={() => setPacks([...packs, { name: '', size: '' }])}>+ Add a pack</button>
+
+      <h3>Barcodes</h3>
+      {barcodes.map((b, i) => (
+        <div key={i} className="form-row edit-row">
+          <label>
+            Barcode
+            <input aria-label={`Barcode ${i + 1}`} inputMode="numeric" value={b.code} onChange={(e) => setBarcodes(barcodes.map((x, j) => (j === i ? { ...x, code: e.target.value.replace(/\D/g, '') } : x)))} />
+          </label>
+          <label>
+            Scans as
+            <select aria-label={`Barcode ${i + 1} pack`} value={b.pack} onChange={(e) => setBarcodes(barcodes.map((x, j) => (j === i ? { ...x, pack: e.target.value } : x)))}>
+              <option value="">A single item</option>
+              {packs.filter((pk) => pk.name.trim()).map((pk) => <option key={pk.name} value={pk.name.trim()}>{pk.name.trim()}</option>)}
+            </select>
+          </label>
+          <button type="button" className="link" onClick={() => setBarcodes(barcodes.filter((_, j) => j !== i))}>Remove</button>
+        </div>
+      ))}
+      <button type="button" className="link left" onClick={() => setBarcodes([...barcodes, { code: '', pack: '' }])}>+ Add a barcode</button>
+
+      {error && <p className="error" role="alert">{error}</p>}
+      <div className="actions">
+        <button type="button" onClick={onCancel}>Cancel</button>
+        <button type="submit" className="primary" disabled={busy}>Save changes</button>
+      </div>
+
+      {!confirmStop ? (
+        <button type="button" className="danger-link left" onClick={() => setConfirmStop(true)}>Stop selling this product</button>
+      ) : (
+        <div className="link-box stack">
+          <p>Stop selling {p.name}? It disappears from the tills and from this list. Its sales history and stock records stay.</p>
+          <div className="actions">
+            <button type="button" onClick={() => setConfirmStop(false)}>Keep selling</button>
+            <button type="button" className="danger" disabled={busy} onClick={() => void patch({ is_active: false }, true)}>Yes, stop selling</button>
+          </div>
+        </div>
+      )}
+    </form>
+  )
+}
+
 /** ProductDetail shows one product's stock, prices, batches by expiry and its recent stock changes. */
 function ProductDetail({ sku, onBack }: { sku: string; onBack: () => void }) {
   const [d, setD] = useState<StockDetail | null>(null)
   const [error, setError] = useState('')
+  const [editing, setEditing] = useState(false)
+  const [saved, setSaved] = useState('')
 
   const load = useCallback(() => {
     ownerFetch<StockDetail>(`/api/v1/stock/${encodeURIComponent(sku)}`)
@@ -171,6 +315,26 @@ function ProductDetail({ sku, onBack }: { sku: string; onBack: () => void }) {
         <span className={`status-pill ${s.status}`}>{STATUS_LABEL[s.status]}</span>
       </div>
       <p className="muted">{d.product.sku} · {d.product.category}{d.product.plu && ` · PLU ${d.product.plu}`}</p>
+      {saved && <p className="done" role="status">{saved}</p>}
+      {editing ? (
+        <EditProductForm
+          detail={d}
+          onCancel={() => setEditing(false)}
+          onSaved={(delisted) => {
+            if (delisted) {
+              onBack()
+              return
+            }
+            setEditing(false)
+            setSaved('Saved.')
+            load()
+          }}
+        />
+      ) : (
+        <div className="actions">
+          <button type="button" onClick={() => { setSaved(''); setEditing(true) }}>Edit product</button>
+        </div>
+      )}
 
       <section className="stats">
         <div className="stat"><span className="stat-label">On hand</span><strong>{amount(u, s.quantity_on_hand)}</strong><span className="muted">{u === 'weight_grams' ? 'by weight' : 'items'}</span></div>

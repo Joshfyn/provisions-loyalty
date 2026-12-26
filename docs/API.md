@@ -228,10 +228,11 @@ All of these need the owner key. Errors here have a code and a message, for exam
 
 - `POST /api/v1/suppliers` with `name`, optional `phone_number` and `lead_time_days` (default 2). `GET /api/v1/suppliers` lists them.
 - `POST /api/v1/purchase-orders` starts a draft: `supplier_id`, optional `reference`, and `lines` of `sku`, optional `pack_name`, `quantity_ordered` and `unit_cost_kobo`. When a pack is named, quantity and cost are per pack.
-- `GET /api/v1/purchase-orders?status=draft|open|done` lists orders, newest first, at most 100: drafts, open ones (sent and waiting for delivery, or part received) or done. Each has `supplier`, `reference`, `status`, dates, `line_count` and `total_cost_kobo`. Deliveries that came with no order are not listed. `open` is the default.
+- `GET /api/v1/purchase-orders?status=draft|open|done|cancelled` lists orders, newest first, at most 100: drafts, open ones (sent and waiting for delivery, or part received) or done. Each has `supplier`, `reference`, `status`, dates, `line_count` and `total_cost_kobo`. Deliveries that came with no order are not listed. `open` is the default.
 - `GET /api/v1/purchase-orders/:id` returns the order and its lines.
 - `PUT /api/v1/purchase-orders/:id/lines` replaces the lines. Only drafts can change (`409 order_not_editable`).
 - `POST /api/v1/purchase-orders/:id/order` marks the draft as sent.
+- `POST /api/v1/purchase-orders/:id/cancel` cancels a draft, or a sent order before anything has arrived. It then drops off the receiving screen. Once something has arrived it is `409 order_not_cancellable`. Cancelling again changes nothing.
 - `POST /api/v1/purchase-orders/:id/receive` with `idempotency_key` and `lines` of `line_id`, `quantity`, and optional `batch_number` and `expiry_date` (`2026-12-20`). Stock goes up by quantity times the pack size, so 20 cartons of 10 kg add 200,000 g. The order becomes `part_received` or `received`. More than is outstanding is `409 over_receipt`. The same key again changes nothing.
 - `POST /api/v1/purchase-orders/:id/returns` takes the same body, with an optional `reason` per line, and takes stock out. More than was received is `409 over_return`.
 

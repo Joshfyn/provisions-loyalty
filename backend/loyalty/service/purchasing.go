@@ -70,6 +70,8 @@ func respondPurchaseError(c *gin.Context, err error) bool {
 		respondWithError(c, http.StatusConflict, dto.CodeOrderNotReceivable, err.Error())
 	case errors.Is(err, model.ErrOverReceipt):
 		respondWithError(c, http.StatusConflict, dto.CodeOverReceipt, err.Error())
+	case errors.Is(err, model.ErrOrderNotCancellable):
+		respondWithError(c, http.StatusConflict, dto.CodeOrderNotCancellable, err.Error())
 	case errors.Is(err, model.ErrOverReturn):
 		respondWithError(c, http.StatusConflict, dto.CodeOverReturn, err.Error())
 	case errors.Is(err, model.ErrCostAlreadySet):
@@ -182,6 +184,15 @@ func (svc *LoyaltyService) MarkOrdered(c *gin.Context) {
 		return po.MarkOrdered(c.Request.Context(), tx)
 	})
 	svc.finishOrderChange(c, "MarkOrdered", po.ID, err)
+}
+
+// CancelPurchaseOrder cancels a draft, or a sent order before anything has arrived.
+func (svc *LoyaltyService) CancelPurchaseOrder(c *gin.Context) {
+	po := model.PurchaseOrder{ID: uuid.FromStringOrNil(c.MustGet(middleware.ReqBodyOrderID).(string))}
+	err := pgx.BeginFunc(c.Request.Context(), svc.DB, func(tx pgx.Tx) error {
+		return po.CancelOrder(c.Request.Context(), tx)
+	})
+	svc.finishOrderChange(c, "CancelPurchaseOrder", po.ID, err)
 }
 
 // ReceivePurchaseOrder books a delivery into stock. A repeated idempotency key changes nothing.

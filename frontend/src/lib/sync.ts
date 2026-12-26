@@ -32,6 +32,31 @@ export function hasClockWarning(state: SyncState): boolean {
   return Math.abs(state.clockSkewMs ?? 0) > CLOCK_WARNING_MS
 }
 
+/**
+ * sendConsents sends customers' yes to messages after their sales, since a new customer only exists on the server
+ * once a sale for them has synced. A 404 keeps the consent for the next round.
+ */
+async function sendConsents(db: TillDatabase, deviceKey: string, fetcher: typeof fetch): Promise<void> {
+  const keys = await db.getAllKeys('consents')
+  for (const key of keys) {
+    const consent = await db.get('consents', key)
+    if (!consent) continue
+    const res = await fetcher(`/api/v1/customers/${encodeURIComponent(consent.phone)}/consent`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', 'X-DEVICE-KEY': deviceKey },
+      body: JSON.stringify({ channel: consent.channel, granted: true, note: 'agreed at the till' }),
+    })
+    if (!fromOurServer(res)) {
+      throw new Error(UNREACHABLE)
+    }
+    if (res.ok) {
+      await db.delete('consents', key)
+    } else if (res.status !== 404) {
+      throw new Error(`The server answered ${res.status} to a customer's consent.`)
+    }
+  }
+}
+
 /** wireSale is the sale as the server takes it, without the till's own fields. */
 function wireSale(sale: Sale) {
   const { status: _status, rejection: _rejection, ...rest } = sale
@@ -48,7 +73,7 @@ export async function syncOutbox(db: TillDatabase, fetcher: typeof fetch = fetch
   const settings = await getSettings(db)
   const state = await getSyncState(db)
   const pending = (await listPending(db)).sort((a, b) => a.occurred_at.localeCompare(b.occurred_at))
-  if (!settings || pending.length === 0) {
+  if (!settings || (pending.length === 0 && (await db.count('consents')) === 0)) {
     return report
   }
 
@@ -98,6 +123,9 @@ export async function syncOutbox(db: TillDatabase, fetcher: typeof fetch = fetch
         }
       }
       await tx.done
+    }
+    if (!report.retryLater) {
+      await sendConsents(db, settings.deviceKey, fetcher)
     }
   } catch (err) {
     report.retryLater = true

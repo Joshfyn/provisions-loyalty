@@ -24,6 +24,9 @@ var ErrOverReceipt = errors.New("more received than is outstanding")
 // ErrOverReturn is returned when more is returned than was received on a line.
 var ErrOverReturn = errors.New("more returned than was received")
 
+// ErrOrderNotCancellable is returned when an order that has started arriving, or has arrived, is cancelled.
+var ErrOrderNotCancellable = errors.New("part of this order has arrived, so it can't be cancelled")
+
 // ErrUnknownLine is returned when a line ID does not belong to the order.
 var ErrUnknownLine = errors.New("line does not belong to this order")
 
@@ -489,10 +492,34 @@ func roundDiv(n, d int64) int64 {
 
 // Order list groups the owner can pick.
 const (
-	OrdersDraft = "draft"
-	OrdersOpen  = "open"
-	OrdersDone  = "done"
+	OrdersDraft     = "draft"
+	OrdersOpen      = "open"
+	OrdersDone      = "done"
+	OrdersCancelled = "cancelled"
 )
+
+// CancelOrder cancels a draft, or a sent order before anything arrives. It drops off the receiving screen.
+// Cancelling a cancelled order again changes nothing.
+func (po *PurchaseOrder) CancelOrder(ctx context.Context, db db.DBTX) error {
+	if err := po.lockStatus(ctx, db); err != nil {
+		return err
+	}
+	switch po.Status {
+	case "cancelled":
+		return nil
+	case "draft", "ordered":
+	default:
+		return ErrOrderNotCancellable
+	}
+	_, err := db.Exec(ctx, `
+		UPDATE  purchase_orders
+		SET     status          = 'cancelled',
+		        cancelled_at    = now()
+		WHERE   id              = $1`,
+		po.ID,
+	)
+	return err
+}
 
 // OrderSummary is one supplier order in the owner's list.
 type OrderSummary struct {
@@ -508,7 +535,7 @@ type OrderSummary struct {
 }
 
 // ListOrders lists supplier orders, newest first, at most 100: drafts, open (sent and waiting for delivery)
-// or done (fully received). Deliveries that came with no order are not orders and are left out.
+// done (fully received) or cancelled. Deliveries that came with no order are not orders and are left out.
 func ListOrders(ctx context.Context, db db.DBTX, group string) ([]OrderSummary, error) {
 	rows, err := db.Query(ctx, `
 		SELECT      po.id, s.name, po.reference, po.status, po.created_at, po.ordered_at, po.received_at,
@@ -532,6 +559,7 @@ func ListOrders(ctx context.Context, db db.DBTX, group string) ([]OrderSummary, 
 		                ($1 = 'draft' AND po.status = 'draft')
 		                OR ($1 = 'open' AND po.status IN ('ordered', 'part_received'))
 		                OR ($1 = 'done' AND po.status = 'received')
+		                OR ($1 = 'cancelled' AND po.status = 'cancelled')
 		            )
 		GROUP BY    po.id, s.name
 		ORDER BY    po.created_at DESC

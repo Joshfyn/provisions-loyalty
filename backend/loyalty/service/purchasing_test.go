@@ -405,3 +405,37 @@ func (ts *TestSuiteData) TestListPurchaseOrders() {
 		})
 	}
 }
+
+func (ts *TestSuiteData) TestCancelPurchaseOrder() {
+	tests := []struct {
+		name       string
+		beforeTest func(f orderFixture)
+		send       bool
+		expected   int
+	}{
+		{name: "a draft can be cancelled", expected: http.StatusOK},
+		{name: "a sent order can be cancelled before anything arrives, and leaves the receiving screen", send: true, expected: http.StatusOK},
+		{
+			name: "an order that has started arriving can't be cancelled",
+			send: true,
+			beforeTest: func(f orderFixture) {
+				ts.receiveBatch(f, 1, 30)
+			},
+			expected: http.StatusConflict,
+		},
+	}
+	for _, tt := range tests {
+		ts.Run(tt.name, func() {
+			f := ts.newOrder(tt.send)
+			if tt.beforeTest != nil {
+				tt.beforeTest(f)
+			}
+			w := ts.doRequest(http.MethodPost, "/api/v1/purchase-orders/"+f.OrderID+"/cancel", nil)
+			ts.Require().Equal(tt.expected, w.Code, w.Body.String())
+			if tt.expected == http.StatusOK {
+				ts.Equal("cancelled", ts.decode(w)["status"])
+				ts.NotContains(ts.doRequest(http.MethodGet, "/api/v1/receiving/orders", nil).Body.String(), f.OrderID)
+			}
+		})
+	}
+}

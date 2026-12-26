@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strings"
 	"time"
 
 	"provisions-loyalty/loyalty/dto"
@@ -51,6 +52,9 @@ func conflictMessage(err error) (int, string, bool) {
 			return http.StatusConflict, "category already exists", true
 		}
 	case "23503":
+		if strings.Contains(pgErr.ConstraintName, "pack_size_id") {
+			return http.StatusConflict, "that pack is used by an order or a reorder setting, so it can't be removed", true
+		}
 		return http.StatusBadRequest, "parent category does not exist", true
 	}
 	return 0, "", false
