@@ -60,6 +60,8 @@ type ReceivingProduct struct {
 	UnitType    pricing.UnitType `json:"unit_type"`
 	PackSizes   []PackSize       `json:"pack_sizes"`
 	MatchedPack *string          `json:"matched_pack"`
+	// QuantityOnHand is what the system shows in stock, for a staff stock count.
+	QuantityOnHand int64 `json:"quantity_on_hand"`
 }
 
 // UnknownItem is something delivered that is not in the system yet. It moves no stock until the owner links it.
@@ -163,8 +165,10 @@ var likeEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
 // Names that start with the text come first, then names with a word that starts with it.
 func SearchProducts(ctx context.Context, db db.DBTX, text, gtin string) ([]ReceivingProduct, error) {
 	rows, err := db.Query(ctx, `
-		SELECT      p.id, p.sku, p.name, p.unit_type, matched.name
+		SELECT      p.id, p.sku, p.name, p.unit_type, matched.name, COALESCE(sl.quantity, 0)
 		FROM        products p
+		LEFT JOIN   stock_levels sl
+		    ON      sl.product_id   = p.id
 		LEFT JOIN   LATERAL (
 		                SELECT      ps.name
 		                FROM        product_barcodes b
@@ -200,7 +204,7 @@ func SearchProducts(ctx context.Context, db db.DBTX, text, gtin string) ([]Recei
 	for rows.Next() {
 		var id int64
 		var p ReceivingProduct
-		if err := rows.Scan(&id, &p.SKU, &p.Name, &p.UnitType, &p.MatchedPack); err != nil {
+		if err := rows.Scan(&id, &p.SKU, &p.Name, &p.UnitType, &p.MatchedPack, &p.QuantityOnHand); err != nil {
 			return nil, err
 		}
 		p.PackSizes = []PackSize{}
@@ -290,7 +294,7 @@ func (po *PurchaseOrder) CreateUnplannedDelivery(ctx context.Context, db db.DBTX
 			return false, err
 		}
 		q := LineQuantity{LineID: line.ID, Quantity: l.Quantity, BatchNumber: l.BatchNumber, ExpiryDate: l.ExpiryDate}
-		if err := po.bookLine(ctx, db, line, q); err != nil {
+		if err := po.bookLine(ctx, db, line, q, staffID); err != nil {
 			return false, err
 		}
 	}
@@ -507,7 +511,12 @@ func (po *PurchaseOrder) ResolveUnknownItem(ctx context.Context, db db.DBTX, ite
 	if err != nil {
 		return err
 	}
-	if err := po.bookLine(ctx, db, line, LineQuantity{LineID: lineID, Quantity: it.Quantity, ExpiryDate: it.ExpiryDate}); err != nil {
+	// the stock change belongs to whoever received the item
+	var receivedBy *uuid.UUID
+	if err := db.QueryRow(ctx, "SELECT staff_id FROM unknown_delivery_items WHERE id = $1", it.ID).Scan(&receivedBy); err != nil {
+		return err
+	}
+	if err := po.bookLine(ctx, db, line, LineQuantity{LineID: lineID, Quantity: it.Quantity, ExpiryDate: it.ExpiryDate}, receivedBy); err != nil {
 		return err
 	}
 	_, err = db.Exec(ctx, `

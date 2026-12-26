@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 
-import { formatNaira } from '../lib/money'
+import { formatNaira, whenAt } from '../lib/money'
 import { countsInGrams, describeCount, parseCount, parseNaira, type UnitType } from '../lib/receiving'
 import ProductSearch from '../receive/ProductSearch'
 import type { FoundProduct } from '../receive/types'
@@ -15,6 +15,8 @@ interface OrderSummary {
   status: string
   created_at: string
   ordered_at: string | null
+  received_at: string | null
+  received_by: string | null
   line_count: number
   total_cost_kobo: number
 }
@@ -38,6 +40,7 @@ interface Order {
   status: string
   created_at: string
   lines: OrderLine[]
+  receipts: { by: string; at: string }[]
 }
 
 interface Supplier {
@@ -425,6 +428,13 @@ function OrderDetail({ id, onBack, onEdit }: { id: string; onBack: () => void; o
         Made {day(order.created_at)}
         {order.reference && ` · Ref ${order.reference}`}
       </p>
+      {order.receipts.length > 0 && (
+        <ul className="receipts">
+          {order.receipts.map((r, i) => (
+            <li key={i}>Received by <strong>{r.by}</strong>, {whenAt(r.at)}</li>
+          ))}
+        </ul>
+      )}
       <ul className="rows">
         {order.lines.map((l) => (
           <li key={l.id}>
@@ -529,6 +539,7 @@ export default function OrdersView() {
                     <span className="muted">
                       {day(o.created_at)} · {o.line_count} {o.line_count === 1 ? 'item' : 'items'}
                       {o.reference && ` · Ref ${o.reference}`}
+                      {o.received_by && ` · received by ${o.received_by}`}
                     </span>
                   </span>
                   <span className="stock-qty"><span className={`status-pill ${o.status === 'received' ? 'ok' : o.status === 'cancelled' ? 'out' : 'low'}`}>{STATUS[o.status] ?? o.status}</span></span>

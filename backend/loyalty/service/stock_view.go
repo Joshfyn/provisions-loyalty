@@ -27,6 +27,11 @@ func (svc *LoyaltyService) GetStockList(c *gin.Context) {
 		svc.failInternal(c, "GetStockList failed to list", err)
 		return
 	}
+	toCheck, err := model.CountProductsToCheck(c.Request.Context(), svc.DB)
+	if err != nil {
+		svc.failInternal(c, "GetStockList failed to count notes", err)
+		return
+	}
 	var value int64
 	low, out := 0, 0
 	for _, it := range items {
@@ -38,7 +43,7 @@ func (svc *LoyaltyService) GetStockList(c *gin.Context) {
 			out++
 		}
 	}
-	c.JSON(http.StatusOK, gin.H{"items": items, "total_value_kobo": value, "low": low, "out": out, "expiring_by": by.Format(time.DateOnly)})
+	c.JSON(http.StatusOK, gin.H{"items": items, "total_value_kobo": value, "low": low, "out": out, "to_check": toCheck, "expiring_by": by.Format(time.DateOnly)})
 }
 
 // GetStockDetail returns one product with its stock, batches on hand and recent stock changes.
@@ -93,6 +98,55 @@ func (svc *LoyaltyService) AddBatch(c *gin.Context) {
 	svc.finishStockChange(c, "AddBatch", req.SKU, err)
 }
 
+// CountStock sets a product's stock to what the owner counted and settles its stock notes.
+func (svc *LoyaltyService) CountStock(c *gin.Context) {
+	req := c.MustGet(middleware.ReqBodyCountStock).(dto.CountStockRequest)
+
+	err := pgx.BeginFunc(c.Request.Context(), svc.DB, func(tx pgx.Tx) error {
+		_, err := model.CountStock(c.Request.Context(), tx, req.SKU, *req.CountedQuantity, countReason(req.Note), nil)
+		return err
+	})
+	svc.finishStockChange(c, "CountStock", req.SKU, err)
+}
+
+// StaffCountStock sets a product's stock to what a staff member counted. The owner sees who counted it.
+func (svc *LoyaltyService) StaffCountStock(c *gin.Context) {
+	req := c.MustGet(middleware.ReqBodyCountStock).(dto.CountStockRequest)
+
+	var change int64
+	err := pgx.BeginFunc(c.Request.Context(), svc.DB, func(tx pgx.Tx) error {
+		var err error
+		change, err = model.CountStock(c.Request.Context(), tx, req.SKU, *req.CountedQuantity, countReason(req.Note), staffID(c))
+		return err
+	})
+	switch {
+	case model.IsNotFound(err):
+		respondWithError(c, http.StatusNotFound, dto.CodeNotFound, "product not found")
+	case err != nil:
+		svc.failInternal(c, "StaffCountStock failed to commit", err)
+	default:
+		c.JSON(http.StatusOK, gin.H{"sku": req.SKU, "quantity_on_hand": *req.CountedQuantity, "change": change})
+	}
+}
+
+func countReason(note string) string {
+	if note == "" {
+		return "shelf count"
+	}
+	return "shelf count: " + note
+}
+
+// ResolveStockNote fixes a sale made with none in stock without a count: the goods came in a delivery
+// received later, or the owner has already sorted it out.
+func (svc *LoyaltyService) ResolveStockNote(c *gin.Context) {
+	req := c.MustGet(middleware.ReqBodyResolveNote).(dto.ResolveNoteRequest)
+
+	err := pgx.BeginFunc(c.Request.Context(), svc.DB, func(tx pgx.Tx) error {
+		return model.ResolveStockNote(c.Request.Context(), tx, req.SKU, req.NoteID, req.Resolution)
+	})
+	svc.finishStockChange(c, "ResolveStockNote", req.SKU, err)
+}
+
 func (svc *LoyaltyService) finishStockChange(c *gin.Context, name, sku string, err error) {
 	switch {
 	case model.IsNotFound(err):
@@ -101,6 +155,8 @@ func (svc *LoyaltyService) finishStockChange(c *gin.Context, name, sku string, e
 		respondWithError(c, http.StatusBadRequest, dto.CodeNothingToChange, err.Error())
 	case errors.Is(err, model.ErrNoUnbatchedStock):
 		respondWithError(c, http.StatusConflict, dto.CodeNoUnbatchedStock, err.Error())
+	case errors.Is(err, model.ErrNoteNotOpen):
+		respondWithError(c, http.StatusConflict, dto.CodeNoteNotOpen, err.Error())
 	case errors.Is(err, model.ErrWasteMustReduce):
 		respondWithError(c, http.StatusBadRequest, dto.CodeWasteMustReduce, err.Error())
 	case err != nil:

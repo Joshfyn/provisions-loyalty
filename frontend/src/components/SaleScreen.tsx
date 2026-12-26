@@ -46,6 +46,10 @@ export default function SaleScreen({ db, products, available, index, scaleLayout
   const [saving, setSaving] = useState(false)
   const [pickFor, setPickFor] = useState<string | null>(null)
   const [camera, setCamera] = useState(false)
+  // stockCheck is an item the till shows none of, waiting for the cashier to sell it anyway or not
+  const [stockCheck, setStockCheck] = useState<{ product: Product; quantityOrGrams: number | null; text: string } | null>(null)
+  // sellAnyway holds items the cashier chose to sell with none showing, so this sale doesn't ask again
+  const [sellAnyway, setSellAnyway] = useState<Set<string>>(new Set())
   // now ticks each minute so tiles show a sale price as it starts and ends
   const [now, setNow] = useState(() => new Date())
 
@@ -60,12 +64,7 @@ export default function SaleScreen({ db, products, available, index, scaleLayout
     return q ? products.filter((p) => p.name.toLowerCase().includes(q) || p.sku.toLowerCase().includes(q)) : products
   }, [products, search])
 
-  const addLine = useCallback((product: Product, quantityOrGrams: number) => {
-    const problem = stockProblem(product, quantityOrGrams, available, lines)
-    if (problem) {
-      setMessage({ kind: 'error', text: problem })
-      return
-    }
+  const pushLine = useCallback((product: Product, quantityOrGrams: number) => {
     setMessage(null)
     setLines((current) => {
       // another of the same unit item adds to its line; weighed items are separate lines
@@ -75,7 +74,16 @@ export default function SaleScreen({ db, products, available, index, scaleLayout
       }
       return [...current, { sku: product.sku, name: product.name, unitType: product.unit_type, unitPriceKobo: priceAt(product, new Date()).priceKobo, quantityOrGrams }]
     })
-  }, [available, lines])
+  }, [])
+
+  const addLine = useCallback((product: Product, quantityOrGrams: number) => {
+    const problem = sellAnyway.has(product.sku) ? null : stockProblem(product, quantityOrGrams, available, lines)
+    if (problem) {
+      setStockCheck({ product, quantityOrGrams, text: problem })
+      return
+    }
+    pushLine(product, quantityOrGrams)
+  }, [available, lines, sellAnyway, pushLine])
 
   const handleScan = useCallback(
     (code: string) => {
@@ -130,9 +138,9 @@ export default function SaleScreen({ db, products, available, index, scaleLayout
     }
     if (product.unit_type === 'weight_grams') {
       // don't ask for a weight when there is none left to sell
-      const problem = stockProblem(product, 1, available, lines)
+      const problem = sellAnyway.has(product.sku) ? null : stockProblem(product, 1, available, lines)
       if (problem) {
-        setMessage({ kind: 'error', text: problem })
+        setStockCheck({ product, quantityOrGrams: null, text: problem })
         return
       }
       setWeighing(product)
@@ -154,6 +162,7 @@ export default function SaleScreen({ db, products, available, index, scaleLayout
       }
       onReceipt({ storeName, saleID: sale.idempotency_key, when: new Date(sale.occurred_at), lines, paymentMethod: sale.payment_method, customerPhone: sale.customer_phone })
       setLines([])
+      setSellAnyway(new Set())
       setCustomer({ kind: 'none' })
       setConsent(false)
       setPayment(null)
@@ -262,6 +271,34 @@ export default function SaleScreen({ db, products, available, index, scaleLayout
       </section>
 
       {receipt && <Receipt receipt={receipt} paper={paper} />}
+
+      {stockCheck && (
+        <div className="overlay" role="dialog" aria-modal aria-label="Not in stock">
+          <div className="card dialog stack">
+            <h2>{stockCheck.text}</h2>
+            <p>If you have it in your hand, it may not have been received yet. You can still sell it, and the owner gets a note to check the stock.</p>
+            <div className="actions">
+              <button type="button" onClick={() => setStockCheck(null)}>Don’t sell</button>
+              <button
+                type="button"
+                className="primary"
+                onClick={() => {
+                  const { product, quantityOrGrams } = stockCheck
+                  setSellAnyway(new Set(sellAnyway).add(product.sku))
+                  setStockCheck(null)
+                  if (quantityOrGrams === null) {
+                    setWeighing(product)
+                  } else {
+                    pushLine(product, quantityOrGrams)
+                  }
+                }}
+              >
+                Sell anyway
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {camera && <CameraScanner onCode={handleScan} onClose={() => setCamera(false)} />}
 

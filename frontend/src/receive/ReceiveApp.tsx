@@ -2,13 +2,14 @@ import { useCallback, useEffect, useState } from 'react'
 
 import { describeCount } from '../lib/receiving'
 import { ownerFetch, OwnerAPIError } from '../owner/api'
+import CountStock from './CountStock'
 import NoOrderDelivery from './NoOrderDelivery'
 import ReceiveOrder from './ReceiveOrder'
 import StaffLogin from './StaffLogin'
 import type { Me, OpenOrder, Receipt } from './types'
 import './receive.css'
 
-type View = { kind: 'orders' } | { kind: 'order'; order: OpenOrder } | { kind: 'no-order' } | { kind: 'done'; receipt: Receipt }
+type View = { kind: 'orders' } | { kind: 'order'; order: OpenOrder } | { kind: 'no-order' } | { kind: 'count' } | { kind: 'done'; receipt: Receipt }
 
 /** ReceiveApp is the receiving screen at /receive, for staff with a PIN and for the owner. */
 export default function ReceiveApp() {
@@ -87,9 +88,11 @@ export default function ReceiveApp() {
             ))}
           </ul>
           <button type="button" onClick={() => setView({ kind: 'no-order' })}>Delivery with no order</button>
+          <button type="button" onClick={() => setView({ kind: 'count' })}>Count stock on the shelf</button>
         </main>
       )}
       {state === 'ready' && view.kind === 'order' && <ReceiveOrder order={view.order} onBack={backToOrders} onDone={(receipt) => setView({ kind: 'done', receipt })} />}
+      {state === 'ready' && view.kind === 'count' && <CountStock onBack={backToOrders} />}
       {state === 'ready' && view.kind === 'no-order' && <NoOrderDelivery onBack={backToOrders} onDone={(receipt) => setView({ kind: 'done', receipt })} />}
       {state === 'ready' && view.kind === 'done' && (
         <main className="receive-pad stack">

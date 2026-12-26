@@ -41,6 +41,7 @@ func NewLoyaltyRouter(svc *LoyaltyService) *gin.Engine {
 	receiving.GET("/suppliers", svc.GetReceivingSuppliers)
 	receiving.GET("/products", middleware.ValidateProductSearchRequest, svc.SearchReceivingProducts)
 	receiving.POST("/deliveries", middleware.ValidateUnplannedDeliveryRequest, svc.CreateUnplannedDelivery)
+	receiving.POST("/stock/:sku/count", middleware.ValidateCountStockRequest, svc.StaffCountStock)
 
 	owner := r.Group("/api/v1", svc.RequireOwner)
 	owner.GET("/dashboard", svc.GetDashboard)
@@ -89,6 +90,8 @@ func NewLoyaltyRouter(svc *LoyaltyService) *gin.Engine {
 	owner.GET("/stock/:sku", svc.GetStockDetail)
 	owner.POST("/stock/:sku/batches", middleware.ValidateAddBatchRequest, svc.AddBatch)
 	owner.POST("/stock/:sku/batches/:batch_id", middleware.ValidateCorrectBatchRequest, svc.CorrectBatch)
+	owner.POST("/stock/:sku/count", middleware.ValidateCountStockRequest, svc.CountStock)
+	owner.POST("/stock/:sku/notes/:note_id", middleware.ValidateResolveNoteRequest, svc.ResolveStockNote)
 	owner.GET("/staff", svc.ListStaff)
 	owner.POST("/staff", middleware.ValidateCreateStaffRequest, svc.CreateStaff)
 	owner.PATCH("/staff/:id", middleware.ValidateUpdateStaffRequest, svc.UpdateStaff)

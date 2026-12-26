@@ -212,8 +212,22 @@ Each synced sale takes its lines out of stock in the same database transaction. 
 
 ## Stock never goes below zero
 
-- The till refuses to add an item it knows is out of stock, or more than is left. It works this out from `GET /api/v1/stock-levels` (till or owner key: `levels` of `sku` and `quantity_on_hand`, never below zero) less its own sales that haven't synced yet, so it also works offline.
-- A synced sale is still never refused: the money was taken and the goods left. When it takes an item below zero, the server adds an `adjusted` stock change that brings it back to zero, with the reason "sold with none in stock; set to 0, please count it". It shows in the product's recent stock changes.
+- The till warns before adding an item it shows as out of stock, or more than is left, and the cashier can sell it anyway: the goods may be in the shop but not received yet. It works this out from `GET /api/v1/stock-levels` (till or owner key: `levels` of `sku` and `quantity_on_hand`, never below zero) less its own sales that haven't synced yet, so it also works offline.
+- A synced sale is still never refused: the money was taken and the goods left. When it takes an item below zero, the server adds an `adjusted` stock change that brings it back to zero, with the reason "sold with none in stock; set to 0 until checked", and a stock note for the owner (see Stock notes).
+
+## Stock notes and counts
+
+A stock note is a sale of an item the system showed none of. Owner only, except the staff count.
+
+- `GET /api/v1/stock` items have `notes_to_check`, and the response has `to_check`: how many products have notes. `filter=check` lists only those.
+- `GET /api/v1/stock/:sku` has `notes_to_check`: each note's `id`, `quantity` (sold beyond the stock shown), `sold_at` and `till` (the till's name).
+- `POST /api/v1/stock/:sku/count` with `counted_quantity` and an optional `note` sets stock to what was counted, as a `counted` stock change, and fixes all the product's notes. The response is the stock detail.
+- `POST /api/v1/stock/:sku/notes/:note_id` with `resolution`:
+  - `received_later`: the goods came in a delivery received after the sale, so that delivery counted them again. The amount sold comes off stock (down to 0 at most).
+  - `dismissed`: already sorted; no stock change.
+  A note already fixed is `409 note_not_open`.
+- `POST /api/v1/receiving/stock/:sku/count` (staff or owner session) takes the same body as the owner count and answers `sku`, `quantity_on_hand` and `change`. The stock change records who counted.
+- Recent stock changes have `by`: the staff member's name for deliveries and counts made on the receiving screen, or `Owner` for deliveries, returns, counts and write-offs the owner made. Sales and automatic corrections have none.
 
 ## Stock view for the owner
 
@@ -249,7 +263,7 @@ All of these need the owner key. Errors here have a code and a message, for exam
 - `POST /api/v1/suppliers` with `name`, optional `phone_number` and `lead_time_days` (default 2). `GET /api/v1/suppliers` lists them.
 - `POST /api/v1/purchase-orders` starts a draft: `supplier_id`, optional `reference`, and `lines` of `sku`, optional `pack_name`, `quantity_ordered` and `unit_cost_kobo`. When a pack is named, quantity and cost are per pack.
 - `GET /api/v1/purchase-orders?status=draft|open|done|cancelled` lists orders, newest first, at most 100: drafts, open ones (sent and waiting for delivery, or part received) or done. Each has `supplier`, `reference`, `status`, dates, `line_count` and `total_cost_kobo`. Deliveries that came with no order are not listed. `open` is the default.
-- `GET /api/v1/purchase-orders/:id` returns the order and its lines.
+- `GET /api/v1/purchase-orders/:id` returns the order, its lines and `receipts`: each time stock arrived against it, with `by` (the staff member's name, or `Owner`) and `at`. A delivery with no order has one receipt, for whoever recorded it. Each order in the list also has `received_by`, who booked in the last delivery.
 - `PUT /api/v1/purchase-orders/:id/lines` replaces the lines. Only drafts can change (`409 order_not_editable`).
 - `POST /api/v1/purchase-orders/:id/order` marks the draft as sent.
 - `POST /api/v1/purchase-orders/:id/cancel` cancels a draft, or a sent order before anything has arrived. It then drops off the receiving screen. Once something has arrived it is `409 order_not_cancellable`. Cancelling again changes nothing.
@@ -278,7 +292,7 @@ Staff, or the owner:
 - `POST /api/v1/receiving/login` with `username` and `pin` sets an HttpOnly `staff_session` cookie for 12 hours. A wrong username or PIN is `401`. Five wrong PINs in a row lock the login for 15 minutes (`429 staff_locked`). `POST /api/v1/receiving/logout` ends it.
 - `GET /api/v1/receiving/me` says who is signed in. When a browser holds both a staff session and the owner's, the staff session counts.
 - `GET /api/v1/receiving/orders` lists orders waiting for delivery, with expected quantities and no costs.
-- `GET /api/v1/receiving/products?q=...` finds up to 20 products by barcode, or by text anywhere in the name or SKU, with their pack sizes. Names that start with the text come first, then names with a word that starts with it. The receiving and owner screens call it as you type.
+- `GET /api/v1/receiving/products?q=...` finds up to 20 products by barcode, or by text anywhere in the name or SKU, with their pack sizes and `quantity_on_hand`. Names that start with the text come first, then names with a word that starts with it. The receiving and owner screens call it as you type.
 - `GET /api/v1/receiving/suppliers` lists supplier names.
 - `POST /api/v1/receiving/orders/:id` receives against an order: `idempotency_key`, `lines` of `line_id`, `quantity` and optional `expiry_date` and `batch_number`, and optional `unknown_items`. More than ordered is accepted and flags the delivery for the owner. The same key again changes nothing.
 - `POST /api/v1/receiving/deliveries` records a delivery with no order: `idempotency_key` (it becomes the delivery's ID), optional `supplier_id` (leave it out for stock the owner bought themselves; the delivery then has `"supplier_id": null` and `"supplier": ""`), optional `reference`, `lines` of `sku`, optional `pack_name`, `quantity` and optional `expiry_date`, and optional `unknown_items`. Stock goes in at once; the delivery is flagged and its lines have no cost until the owner enters it.

@@ -27,6 +27,7 @@ export interface FoundProduct {
   unit_type: UnitType
   pack_sizes: PackSize[]
   matched_pack: string | null
+  quantity_on_hand?: number
 }
 
 /** UnknownItem is something delivered that is not in the system yet. Quantity is items, or grams when weighed. */

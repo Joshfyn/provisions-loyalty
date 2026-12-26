@@ -56,7 +56,7 @@ Code written from PL-20 on also follows the school-invoice rules below. Older co
 - Weight is integer grams. Weighed products are priced per kilogram, and line totals round half up to the kobo.
 - Phone numbers are stored in E.164 (`+234...`).
 - Never reject a sale over price. The till price is what the customer paid.
-- Stock never goes below zero. The till blocks items that are out of stock; a synced sale that oversells is still saved, and an `adjusted` stock change brings the item back to zero.
+- Stock never goes below zero. The till warns before selling an item it shows none of, but the cashier can sell it anyway (it may be in the shop and not received yet). A synced sale that oversells is still saved, an `adjusted` stock change brings the item back to zero, and a stock note asks the owner to check it.
 - Ledgers (`loyalty_ledger`, `stock_movements`) are append-only. Corrections are new rows.
 - Schema changes go in a new numbered file in `migrations/`. Never edit a merged migration.
 

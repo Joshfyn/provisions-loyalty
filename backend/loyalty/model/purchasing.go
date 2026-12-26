@@ -71,7 +71,33 @@ type PurchaseOrder struct {
 	OrderedAt   *time.Time          `json:"ordered_at"`
 	ReceivedAt  *time.Time          `json:"received_at"`
 	Lines       []PurchaseOrderLine `json:"lines"`
+	Receipts    []Receipt           `json:"receipts"`
 }
+
+// Receipt is one time stock arrived against an order, and who booked it.
+type Receipt struct {
+	By string    `json:"by"`
+	At time.Time `json:"at"`
+}
+
+// receiptsSQL lists who booked stock in for order $1 and when: each receipt, or for a delivery with no order,
+// whoever recorded it. The owner shows as "Owner".
+const receiptsSQL = `
+	SELECT      COALESCE(st.name, 'Owner'), e.created_at
+	FROM        purchase_order_events e
+	LEFT JOIN   staff st
+	    ON      st.id               = e.staff_id
+	WHERE       e.purchase_order_id = $1
+	    AND     e.kind              = 'receipt'
+	UNION ALL
+	SELECT      COALESCE(st.name, 'Owner'), po.received_at
+	FROM        purchase_orders po
+	LEFT JOIN   staff st
+	    ON      st.id               = po.created_by_staff_id
+	WHERE       po.id               = $1
+	    AND     po.unplanned
+	    AND     po.received_at      IS NOT NULL
+	ORDER BY    2`
 
 // NewOrderLine is a line to put on an order, before it is resolved to product IDs.
 type NewOrderLine struct {
@@ -265,6 +291,27 @@ func (po *PurchaseOrder) GetPurchaseOrder(ctx context.Context, db db.DBTX) error
 		}
 		po.Lines = append(po.Lines, l)
 	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	return po.loadReceipts(ctx, db)
+}
+
+func (po *PurchaseOrder) loadReceipts(ctx context.Context, db db.DBTX) error {
+	rows, err := db.Query(ctx, receiptsSQL, po.ID)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+
+	po.Receipts = []Receipt{}
+	for rows.Next() {
+		var r Receipt
+		if err := rows.Scan(&r.By, &r.At); err != nil {
+			return err
+		}
+		po.Receipts = append(po.Receipts, r)
+	}
 	return rows.Err()
 }
 
@@ -291,7 +338,8 @@ func (po *PurchaseOrder) ClaimEvent(ctx context.Context, db db.DBTX, key uuid.UU
 // Receive adds delivered stock, updates each product's average cost and the order status.
 // With allowOver, more than is outstanding is accepted and the order is flagged for the owner to check;
 // otherwise it is ErrOverReceipt. It reports whether any line went over.
-func (po *PurchaseOrder) Receive(ctx context.Context, db db.DBTX, quantities []LineQuantity, allowOver bool) (bool, error) {
+// staffID is who received it, or nil for the owner.
+func (po *PurchaseOrder) Receive(ctx context.Context, db db.DBTX, quantities []LineQuantity, allowOver bool, staffID *uuid.UUID) (bool, error) {
 	if err := po.lockStatus(ctx, db); err != nil {
 		return false, err
 	}
@@ -311,7 +359,7 @@ func (po *PurchaseOrder) Receive(ctx context.Context, db db.DBTX, quantities []L
 			}
 			over = true
 		}
-		if err := po.bookLine(ctx, db, line, q); err != nil {
+		if err := po.bookLine(ctx, db, line, q, staffID); err != nil {
 			return false, err
 		}
 	}
@@ -325,7 +373,7 @@ func (po *PurchaseOrder) Receive(ctx context.Context, db db.DBTX, quantities []L
 
 // bookLine puts a received quantity into stock as a movement and a batch. A line with no cost yet
 // leaves the average cost alone until the owner enters it.
-func (po *PurchaseOrder) bookLine(ctx context.Context, db db.DBTX, line PurchaseOrderLine, q LineQuantity) error {
+func (po *PurchaseOrder) bookLine(ctx context.Context, db db.DBTX, line PurchaseOrderLine, q LineQuantity, staffID *uuid.UUID) error {
 	baseQuantity := q.Quantity * line.PackQuantity
 	var movementCost *int64
 	var batchCost int64
@@ -344,12 +392,13 @@ func (po *PurchaseOrder) bookLine(ctx context.Context, db db.DBTX, line Purchase
 	}
 
 	_, err := db.Exec(ctx, `
-		INSERT INTO stock_movements (product_id, movement_type, quantity_delta, reference, unit_cost_kobo)
-		VALUES      ($1, 'received', $2, $3, $4)`,
+		INSERT INTO stock_movements (product_id, movement_type, quantity_delta, reference, unit_cost_kobo, staff_id)
+		VALUES      ($1, 'received', $2, $3, $4, $5)`,
 		line.ProductID,
 		baseQuantity,
 		po.ID.String(),
 		movementCost,
+		staffID,
 	)
 	if err != nil {
 		return err
@@ -530,8 +579,10 @@ type OrderSummary struct {
 	CreatedAt  time.Time  `json:"created_at"`
 	OrderedAt  *time.Time `json:"ordered_at"`
 	ReceivedAt *time.Time `json:"received_at"`
-	LineCount  int        `json:"line_count"`
-	TotalKobo  int64      `json:"total_cost_kobo"`
+	// ReceivedBy is who booked in the last delivery against the order, if any arrived.
+	ReceivedBy *string `json:"received_by"`
+	LineCount  int     `json:"line_count"`
+	TotalKobo  int64   `json:"total_cost_kobo"`
 }
 
 // ListOrders lists supplier orders, newest first, at most 100: drafts, open (sent and waiting for delivery)
@@ -539,6 +590,16 @@ type OrderSummary struct {
 func ListOrders(ctx context.Context, db db.DBTX, group string) ([]OrderSummary, error) {
 	rows, err := db.Query(ctx, `
 		SELECT      po.id, s.name, po.reference, po.status, po.created_at, po.ordered_at, po.received_at,
+		            (
+		                SELECT      COALESCE(st.name, 'Owner')
+		                FROM        purchase_order_events e
+		                LEFT JOIN   staff st
+		                    ON      st.id               = e.staff_id
+		                WHERE       e.purchase_order_id = po.id
+		                    AND     e.kind              = 'receipt'
+		                ORDER BY    e.created_at DESC
+		                LIMIT       1
+		            ),
 		            COUNT(l.id),
 		            COALESCE(SUM(
 		                CASE
@@ -574,7 +635,7 @@ func ListOrders(ctx context.Context, db db.DBTX, group string) ([]OrderSummary, 
 	orders := []OrderSummary{}
 	for rows.Next() {
 		var o OrderSummary
-		err := rows.Scan(&o.ID, &o.Supplier, &o.Reference, &o.Status, &o.CreatedAt, &o.OrderedAt, &o.ReceivedAt, &o.LineCount, &o.TotalKobo)
+		err := rows.Scan(&o.ID, &o.Supplier, &o.Reference, &o.Status, &o.CreatedAt, &o.OrderedAt, &o.ReceivedAt, &o.ReceivedBy, &o.LineCount, &o.TotalKobo)
 		if err != nil {
 			return nil, err
 		}

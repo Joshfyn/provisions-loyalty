@@ -130,7 +130,7 @@ func (svc *LoyaltyService) StaffReceiveOrder(c *gin.Context) {
 			return err
 		}
 		if len(req.Lines) > 0 {
-			if _, err := po.Receive(ctx, tx, toLineQuantities(req.Lines), true); err != nil {
+			if _, err := po.Receive(ctx, tx, toLineQuantities(req.Lines), true, by); err != nil {
 				return err
 			}
 		} else if po.Status != "ordered" && po.Status != "part_received" {

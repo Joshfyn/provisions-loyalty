@@ -54,8 +54,9 @@ function amount(product: Product, q: number): string {
 }
 
 /**
- * stockProblem says why an item can't be added, or returns null when it can: out of stock, or only some left
- * once what is already in the sale is counted. Items the till has no level for are allowed.
+ * stockProblem says why the till shows too little of an item, or returns null: out of stock, or only some left
+ * once what is already in the sale is counted. The cashier can still sell it; the server leaves the owner a note.
+ * Items the till has no level for are fine.
  */
 export function stockProblem(product: Product, quantityOrGrams: number, available: Record<string, number> | null, cart: CartQuantity[]): string | null {
   if (!available || !(product.sku in available)) {

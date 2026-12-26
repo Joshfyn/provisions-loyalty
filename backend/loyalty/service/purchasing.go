@@ -198,7 +198,7 @@ func (svc *LoyaltyService) CancelPurchaseOrder(c *gin.Context) {
 // ReceivePurchaseOrder books a delivery into stock. A repeated idempotency key changes nothing.
 func (svc *LoyaltyService) ReceivePurchaseOrder(c *gin.Context) {
 	svc.stockEvent(c, "ReceivePurchaseOrder", "receipt", func(ctx context.Context, tx pgx.Tx, po *model.PurchaseOrder, quantities []model.LineQuantity) error {
-		_, err := po.Receive(ctx, tx, quantities, false)
+		_, err := po.Receive(ctx, tx, quantities, false, nil)
 		return err
 	})
 }

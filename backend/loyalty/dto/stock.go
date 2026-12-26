@@ -3,7 +3,7 @@ package dto
 // StockListRequest searches and filters the owner's stock list. By is the expiring-by date, a week ahead by default.
 type StockListRequest struct {
 	Query  string `form:"q" binding:"max=60"`
-	Filter string `form:"filter" binding:"omitempty,oneof=all low out expiring"`
+	Filter string `form:"filter" binding:"omitempty,oneof=all low out expiring check"`
 	By     string `form:"by" binding:"omitempty,datetime=2006-01-02"`
 }
 
@@ -31,4 +31,21 @@ type AddBatchRequest struct {
 	Quantity    int64   `json:"quantity" binding:"required,gt=0,lte=1000000000"`
 	ExpiryDate  string  `json:"expiry_date" binding:"required,datetime=2006-01-02"`
 	BatchNumber *string `json:"batch_number" binding:"omitempty,max=60"`
+}
+
+// Error codes for stock notes.
+const CodeNoteNotOpen = "note_not_open"
+
+// CountStockRequest is what was counted on the shelf: items, or grams for weighed products.
+type CountStockRequest struct {
+	SKU             string `json:"-"`
+	CountedQuantity *int64 `json:"counted_quantity" binding:"required,gte=0,lte=100000000"`
+	Note            string `json:"note" binding:"max=200"`
+}
+
+// ResolveNoteRequest fixes a stock note without a count: received_later or dismissed.
+type ResolveNoteRequest struct {
+	SKU        string `json:"-"`
+	NoteID     int64  `json:"-"`
+	Resolution string `json:"resolution" binding:"required,oneof=received_later dismissed"`
 }

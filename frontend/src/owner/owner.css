@@ -374,3 +374,36 @@ button.danger-link {
 .inline-date input {
   width: auto;
 }
+
+.stock-notes {
+  border-left: 4px solid var(--amber, #b26a00);
+}
+
+.note-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  justify-content: flex-end;
+}
+
+.status-pill.check {
+  background: #fff1d6;
+  color: #8a5300;
+}
+
+.stat-alert {
+  text-align: left;
+  border-color: var(--amber, #b26a00);
+  cursor: pointer;
+}
+
+.receipts {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  color: var(--muted);
+}
+
+.stock-notes .form-row button {
+  align-self: end;
+}

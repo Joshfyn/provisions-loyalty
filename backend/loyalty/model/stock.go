@@ -63,10 +63,10 @@ func (s *StockLevel) GetStockLevels(ctx context.Context, db db.DBTX, onlyNegativ
 }
 
 // NegativeStockReason explains the correction made when a sale takes stock below zero.
-const NegativeStockReason = "sold with none in stock; set to 0, please count it"
+const NegativeStockReason = "sold with none in stock; set to 0 until checked"
 
 // CreateSaleMovements takes each line of a saved sale out of stock. A sale is never refused, so when it takes
-// an item below zero, a correction brings it back to zero: the goods left the shop, so the count was wrong.
+// an item below zero, a correction brings it back to zero and a stock note asks the owner to check it.
 func CreateSaleMovements(ctx context.Context, db db.DBTX, transactionID uuid.UUID) error {
 	_, err := db.Exec(ctx, `
 		INSERT INTO stock_movements (product_id, movement_type, quantity_delta, transaction_id, unit_cost_kobo)
@@ -78,11 +78,19 @@ func CreateSaleMovements(ctx context.Context, db db.DBTX, transactionID uuid.UUI
 		return err
 	}
 	_, err = db.Exec(ctx, `
-		INSERT INTO stock_movements (product_id, movement_type, quantity_delta, reason)
-		SELECT      s.product_id, 'adjusted', -s.quantity, $2
-		FROM        stock_levels s
-		WHERE       s.quantity      < 0
-		    AND     s.product_id    IN (SELECT product_id FROM transaction_items WHERE transaction_id = $1)`,
+		WITH below AS (
+		    SELECT      s.product_id, -s.quantity AS short
+		    FROM        stock_levels s
+		    WHERE       s.quantity      < 0
+		        AND     s.product_id    IN (SELECT product_id FROM transaction_items WHERE transaction_id = $1)
+		), corrected AS (
+		    INSERT INTO stock_movements (product_id, movement_type, quantity_delta, reason)
+		    SELECT      product_id, 'adjusted', short, $2
+		    FROM        below
+		)
+		INSERT INTO stock_notes (product_id, quantity, transaction_id)
+		SELECT      product_id, short, $1
+		FROM        below`,
 		transactionID,
 		NegativeStockReason,
 	)

@@ -62,6 +62,10 @@ func (ts *TestSuiteData) TestStaffReceiveOrder() {
 				ts.Equal("Sample Staff", d["received_by"])
 				ts.Len(d["over_received_line_ids"], 1)
 			}
+			order := ts.decode(ts.doRequest(http.MethodGet, "/api/v1/purchase-orders/"+f.OrderID, nil))
+			ts.Require().Len(order["receipts"], 1)
+			ts.Equal("Sample Staff", order["receipts"].([]interface{})[0].(map[string]interface{})["by"])
+			ts.Equal("Sample Staff", ts.stockDetail(f.SKUs[0])["recent_movements"].([]interface{})[0].(map[string]interface{})["by"])
 		})
 	}
 }

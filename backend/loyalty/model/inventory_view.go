@@ -23,6 +23,7 @@ const (
 	FilterLow      = "low"
 	FilterOut      = "out"
 	FilterExpiring = "expiring"
+	FilterCheck    = "check"
 )
 
 // Lagos is the store's time zone: one hour ahead of UTC all year, with no summer time.
@@ -56,6 +57,8 @@ type StockItem struct {
 	Sold30d        int64            `json:"sold_30d"`
 	// ExpiringQuantity is how much expires on or before the list's expiring-by date.
 	ExpiringQuantity int64 `json:"expiring_quantity"`
+	// NotesToCheck counts sales of this item made with none in stock that the owner hasn't checked yet.
+	NotesToCheck int64 `json:"notes_to_check"`
 }
 
 // StockBatch is a delivered batch that still has stock left, counted earliest expiry first as sold.
@@ -73,6 +76,9 @@ type StockMovementRow struct {
 	MovementType  string    `json:"movement_type"`
 	QuantityDelta int64     `json:"quantity_delta"`
 	Reason        *string   `json:"reason"`
+	// By is the staff member who made it in the receiving app, or "Owner" for a delivery, return, count or
+	// write-off the owner made. Sales and automatic corrections have none.
+	By *string `json:"by"`
 }
 
 // StockDetail is everything the owner needs about one product's stock.
@@ -84,6 +90,7 @@ type StockDetail struct {
 	// Unbatched is stock on hand that belongs to no batch, so it has no expiry date, such as opening stock.
 	Unbatched int64              `json:"unbatched_quantity"`
 	Movements []StockMovementRow `json:"recent_movements"`
+	Notes     []StockNote        `json:"notes_to_check"`
 }
 
 // remainingBatches spreads each product's stock over its batches latest expiry first,
@@ -125,10 +132,16 @@ const stockItemSQL = `
 	    WHERE       movement_type   = 'sale'
 	        AND     created_at      >= now() - interval '30 days'
 	    GROUP BY    product_id
+	), notes AS (
+	    SELECT      product_id, COUNT(*) AS to_check
+	    FROM        stock_notes
+	    WHERE       resolved_at     IS NULL
+	    GROUP BY    product_id
 	), items AS (
 	    SELECT      p.sku, p.name, c.name AS category, p.unit_type, p.unit_price_kobo,
 	                COALESCE(s.quantity, 0) AS on_hand, pc.average_cost_kobo, rs.reorder_point,
-	                e.next_expiry, COALESCE(sd.sold_30d, 0) AS sold_30d, COALESCE(e.expiring_qty, 0) AS expiring_qty
+	                e.next_expiry, COALESCE(sd.sold_30d, 0) AS sold_30d, COALESCE(e.expiring_qty, 0) AS expiring_qty,
+	                COALESCE(n.to_check, 0) AS to_check
 	    FROM        products p
 	    INNER JOIN  categories c
 	        ON      c.id            = p.category_id
@@ -142,16 +155,18 @@ const stockItemSQL = `
 	        ON      e.product_id    = p.id
 	    LEFT JOIN   sold sd
 	        ON      sd.product_id   = p.id
+	    LEFT JOIN   notes n
+	        ON      n.product_id    = p.id
 	    WHERE       p.is_active
 	)
 	SELECT      sku, name, category, unit_type, unit_price_kobo, on_hand, average_cost_kobo,
-	            reorder_point, next_expiry::text, sold_30d, expiring_qty
+	            reorder_point, next_expiry::text, sold_30d, expiring_qty, to_check
 	FROM        items`
 
 func scanStockItem(scan func(...any) error) (StockItem, error) {
 	var it StockItem
 	err := scan(&it.SKU, &it.Name, &it.Category, &it.UnitType, &it.UnitPriceKobo, &it.QuantityOnHand, &it.AverageCost,
-		&it.ReorderPoint, &it.NextExpiry, &it.Sold30d, &it.ExpiringQuantity)
+		&it.ReorderPoint, &it.NextExpiry, &it.Sold30d, &it.ExpiringQuantity, &it.NotesToCheck)
 	if err != nil {
 		return it, err
 	}
@@ -170,7 +185,7 @@ func scanStockItem(scan func(...any) error) (StockItem, error) {
 }
 
 // ListStock lists active products with what is on hand, matching text in the name, SKU or category,
-// and the filter: all, low (low or out), out, or expiring on or before expiringBy. Out and low come first.
+// and the filter: all, low (low or out), out, expiring on or before expiringBy, or check (sold with none in stock). Out and low come first.
 func ListStock(ctx context.Context, db db.DBTX, text, filter string, expiringBy time.Time) ([]StockItem, error) {
 	rows, err := db.Query(ctx, stockItemQuery("$3")+`
 		WHERE       ($1 = '' OR name ILIKE '%' || $1 || '%' OR sku ILIKE '%' || $1 || '%' OR category ILIKE '%' || $1 || '%')
@@ -179,6 +194,7 @@ func ListStock(ctx context.Context, db db.DBTX, text, filter string, expiringBy 
 		                OR ($2 = 'out' AND on_hand <= 0)
 		                OR ($2 = 'low' AND (on_hand <= 0 OR on_hand < reorder_point))
 		                OR ($2 = 'expiring' AND expiring_qty > 0)
+		                OR ($2 = 'check' AND to_check > 0)
 		            )
 		ORDER BY    CASE WHEN on_hand <= 0 THEN 0 WHEN on_hand < reorder_point THEN 1 ELSE 2 END,
 		            name`,
@@ -254,10 +270,16 @@ func GetStockDetail(ctx context.Context, db db.DBTX, sku string) (StockDetail, e
 	d.Unbatched = max(0, d.Stock.QuantityOnHand-batched)
 
 	rows, err = db.Query(ctx, `
-		SELECT      created_at, movement_type::text, quantity_delta, reason
-		FROM        stock_movements
-		WHERE       product_id = $1
-		ORDER BY    created_at DESC, id DESC
+		SELECT      m.created_at, m.movement_type::text, m.quantity_delta, m.reason,
+		            COALESCE(
+		                st.name,
+		                CASE WHEN m.movement_type IN ('received', 'returned', 'counted', 'wasted') THEN 'Owner' END
+		            )
+		FROM        stock_movements m
+		LEFT JOIN   staff st
+		    ON      st.id           = m.staff_id
+		WHERE       m.product_id    = $1
+		ORDER BY    m.created_at DESC, m.id DESC
 		LIMIT       20`,
 		d.Product.ID,
 	)
@@ -268,12 +290,17 @@ func GetStockDetail(ctx context.Context, db db.DBTX, sku string) (StockDetail, e
 	d.Movements = []StockMovementRow{}
 	for rows.Next() {
 		var m StockMovementRow
-		if err := rows.Scan(&m.At, &m.MovementType, &m.QuantityDelta, &m.Reason); err != nil {
+		if err := rows.Scan(&m.At, &m.MovementType, &m.QuantityDelta, &m.Reason, &m.By); err != nil {
 			return d, err
 		}
 		d.Movements = append(d.Movements, m)
 	}
-	return d, rows.Err()
+	if err := rows.Err(); err != nil {
+		return d, err
+	}
+
+	d.Notes, err = listOpenNotes(ctx, db, d.Product.ID)
+	return d, err
 }
 
 // Batch correction reasons. A recount can go up or down; the others write stock off as waste.

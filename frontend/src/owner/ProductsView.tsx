@@ -1,14 +1,15 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 
-import { formatNaira } from '../lib/money'
+import { formatNaira, whenAt } from '../lib/money'
 import type { Promotion } from '../lib/pricing'
 import { parseNaira, type UnitType } from '../lib/receiving'
 import { formatGrams, parseWeight } from '../lib/weight'
 import AddProductForm from './AddProductForm'
 import SalePrices from './SalePrices'
+import StockNotes, { type StockNote } from './StockNotes'
 import { ownerFetch } from './api'
 
-type Filter = 'all' | 'low' | 'out' | 'expiring'
+type Filter = 'all' | 'low' | 'out' | 'expiring' | 'check'
 
 interface StockItem {
   sku: string
@@ -24,10 +25,12 @@ interface StockItem {
   next_expiry: string | null
   sold_30d: number
   expiring_quantity: number
+  notes_to_check: number
 }
 
 interface StockList {
   expiring_by: string
+  to_check: number
   items: StockItem[]
   total_value_kobo: number
   low: number
@@ -50,7 +53,8 @@ interface StockDetail {
   reorder_supplier: string | null
   batches: { id: number; batch_number: string | null; expiry_date: string | null; quantity: number; received_at: string }[]
   unbatched_quantity: number
-  recent_movements: { at: string; movement_type: string; quantity_delta: number; reason: string | null }[]
+  recent_movements: { at: string; movement_type: string; quantity_delta: number; reason: string | null; by: string | null }[]
+  notes_to_check: StockNote[]
 }
 
 const FILTERS: { key: Filter; label: string }[] = [
@@ -58,6 +62,7 @@ const FILTERS: { key: Filter; label: string }[] = [
   { key: 'low', label: 'Low or out' },
   { key: 'out', label: 'Out of stock' },
   { key: 'expiring', label: 'Expiring by a date' },
+  { key: 'check', label: 'To check' },
 ]
 
 const MOVEMENTS: Record<string, string> = {
@@ -527,6 +532,8 @@ function ProductDetail({ sku, onBack }: { sku: string; onBack: () => void }) {
         </div>
       )}
 
+      {d.notes_to_check.length > 0 && <StockNotes sku={d.product.sku} unitType={u} notes={d.notes_to_check} onFixed={() => { setSaved('Fixed. Stock is up to date.'); load() }} />}
+
       <section className="stats">
         <div className="stat"><span className="stat-label">On hand</span><strong>{amount(u, s.quantity_on_hand)}</strong><span className="muted">{u === 'weight_grams' ? 'by weight' : 'items'}</span></div>
         <div className="stat"><span className="stat-label">Stock value</span><strong>{formatNaira(s.stock_value_kobo)}</strong><span className="muted">at average cost</span></div>
@@ -614,7 +621,7 @@ function ProductDetail({ sku, onBack }: { sku: string; onBack: () => void }) {
           <ul className="rows">
             {d.recent_movements.map((m, i) => (
               <li key={i}>
-                <span>{MOVEMENTS[m.movement_type] ?? m.movement_type}{m.reason && <span className="muted"> · {m.reason}</span>} <span className="muted">· {new Date(m.at).toLocaleString('en-NG', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</span></span>
+                <span>{MOVEMENTS[m.movement_type] ?? m.movement_type}{m.reason && <span className="muted"> · {m.reason}</span>} <span className="muted">· {m.by ? `by ${m.by}, ` : ''}{whenAt(m.at)}</span></span>
                 <span className={m.quantity_delta < 0 ? 'neg' : 'pos'}>{m.quantity_delta > 0 ? '+' : '−'}{amount(u, Math.abs(m.quantity_delta))}</span>
               </li>
             ))}
@@ -696,6 +703,11 @@ export default function ProductsView() {
           <div className="stat"><span className="stat-label">Stock value</span><strong>{formatNaira(list.total_value_kobo)}</strong><span className="muted">{list.items.length} products shown</span></div>
           <div className="stat"><span className="stat-label">Low</span><strong>{list.low}</strong><span className="muted">below their low level</span></div>
           <div className="stat"><span className="stat-label">Out of stock</span><strong>{list.out}</strong><span className="muted">none on hand</span></div>
+          {list.to_check > 0 && (
+            <button type="button" className="stat stat-alert" onClick={() => setFilter('check')}>
+              <span className="stat-label">To check</span><strong>{list.to_check}</strong><span className="muted">sold with none in stock</span>
+            </button>
+          )}
         </section>
       )}
 
@@ -729,6 +741,7 @@ export default function ProductsView() {
                   <span className="stock-qty">
                     <strong>{amount(it.unit_type, it.quantity_on_hand)}</strong>
                     <span className={`status-pill ${it.status}`}>{STATUS_LABEL[it.status]}</span>
+                    {it.notes_to_check > 0 && <span className="status-pill check">To check</span>}
                   </span>
                   <span className="stock-value muted">{formatNaira(it.stock_value_kobo)}</span>
                 </button>

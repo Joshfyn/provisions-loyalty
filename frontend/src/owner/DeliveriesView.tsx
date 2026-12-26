@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 
-import { formatNaira } from '../lib/money'
+import { formatNaira, whenAt } from '../lib/money'
 import { countsInGrams, describeCount, parseNaira, type UnitType } from '../lib/receiving'
 import ProductSearch from '../receive/ProductSearch'
 import AddProductForm from './AddProductForm'
@@ -35,6 +35,7 @@ interface Delivery {
   unplanned: boolean
   created_at: string
   received_by: string
+  receipts: { by: string; at: string }[]
   over_received_line_ids: number[]
   lines: DeliveryLine[]
   unknown_items: UnknownItem[]
@@ -102,7 +103,7 @@ function DeliveryCard({ delivery, onChanged }: { delivery: Delivery; onChanged: 
       <div className="line-head">
         <h2>{delivery.supplier || 'No supplier: bought by the owner'}</h2>
         <span className="muted">
-          {new Date(delivery.created_at).toLocaleDateString('en-NG', { day: 'numeric', month: 'short' })} · received by {delivery.received_by}
+          Received by {delivery.received_by}, {whenAt(delivery.receipts.at(-1)?.at ?? delivery.created_at)}
           {delivery.reference && ` · Ref ${delivery.reference}`}
         </span>
       </div>

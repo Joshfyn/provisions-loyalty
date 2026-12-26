@@ -13,7 +13,7 @@ import (
 func ValidateStockListRequest(c *gin.Context) {
 	req := dto.StockListRequest{}
 	if err := c.ShouldBindQuery(&req); err != nil {
-		abortValidation(c, "filter must be all, low, out or expiring; by looks like 2026-12-31; q is at most 60 characters")
+		abortValidation(c, "filter must be all, low, out, expiring or check; by looks like 2026-12-31; q is at most 60 characters")
 		return
 	}
 	req.Query = strings.TrimSpace(req.Query)
@@ -63,5 +63,36 @@ func ValidateAddBatchRequest(c *gin.Context) {
 	}
 
 	c.Set(ReqBodyAddBatch, req)
+	c.Next()
+}
+
+// ValidateCountStockRequest binds a shelf count for one product.
+func ValidateCountStockRequest(c *gin.Context) {
+	req := dto.CountStockRequest{SKU: c.Param("sku")}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		abortValidation(c, "counted_quantity is 0 or more; note is at most 200 characters")
+		return
+	}
+	req.Note = strings.TrimSpace(req.Note)
+
+	c.Set(ReqBodyCountStock, req)
+	c.Next()
+}
+
+// ValidateResolveNoteRequest binds a fix for one stock note.
+func ValidateResolveNoteRequest(c *gin.Context) {
+	req := dto.ResolveNoteRequest{SKU: c.Param("sku")}
+	id, err := strconv.ParseInt(c.Param("note_id"), 10, 64)
+	if err != nil || id <= 0 {
+		abortValidation(c, "note id must be a number")
+		return
+	}
+	req.NoteID = id
+	if err := c.ShouldBindJSON(&req); err != nil {
+		abortValidation(c, "resolution is received_later or dismissed")
+		return
+	}
+
+	c.Set(ReqBodyResolveNote, req)
 	c.Next()
 }
