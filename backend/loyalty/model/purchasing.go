@@ -56,8 +56,9 @@ type PurchaseOrderLine struct {
 
 // PurchaseOrder is an order to a supplier and what has arrived against it.
 type PurchaseOrder struct {
-	ID          uuid.UUID           `json:"id"`
-	SupplierID  int64               `json:"supplier_id"`
+	ID uuid.UUID `json:"id"`
+	// SupplierID is nil for a delivery with no order and no supplier, such as stock bought at a market.
+	SupplierID  *int64              `json:"supplier_id"`
 	Supplier    string              `json:"supplier"`
 	Status      string              `json:"status"`
 	Reference   *string             `json:"reference"`
@@ -221,10 +222,10 @@ func (po *PurchaseOrder) lockStatus(ctx context.Context, db db.DBTX) error {
 // GetPurchaseOrder loads an order with its supplier name and lines.
 func (po *PurchaseOrder) GetPurchaseOrder(ctx context.Context, db db.DBTX) error {
 	err := db.QueryRow(ctx, `
-		SELECT      po.supplier_id, s.name, po.status, po.reference, po.unplanned, po.needs_review,
+		SELECT      po.supplier_id, COALESCE(s.name, ''), po.status, po.reference, po.unplanned, po.needs_review,
 		            po.created_at, po.ordered_at, po.received_at
 		FROM        purchase_orders po
-		INNER JOIN  suppliers s
+		LEFT JOIN   suppliers s
 		    ON      s.id    = po.supplier_id
 		WHERE       po.id   = $1`,
 		po.ID,

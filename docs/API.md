@@ -242,12 +242,12 @@ Owner only:
 Staff, or the owner:
 
 - `POST /api/v1/receiving/login` with `username` and `pin` sets an HttpOnly `staff_session` cookie for 12 hours. A wrong username or PIN is `401`. Five wrong PINs in a row lock the login for 15 minutes (`429 staff_locked`). `POST /api/v1/receiving/logout` ends it.
-- `GET /api/v1/receiving/me` says who is signed in.
+- `GET /api/v1/receiving/me` says who is signed in. When a browser holds both a staff session and the owner's, the staff session counts.
 - `GET /api/v1/receiving/orders` lists orders waiting for delivery, with expected quantities and no costs.
-- `GET /api/v1/receiving/products?q=...` finds products by barcode, or by words in the name or SKU, with their pack sizes.
+- `GET /api/v1/receiving/products?q=...` finds up to 20 products by barcode, or by text anywhere in the name or SKU, with their pack sizes. Names that start with the text come first, then names with a word that starts with it. The receiving and owner screens call it as you type.
 - `GET /api/v1/receiving/suppliers` lists supplier names.
 - `POST /api/v1/receiving/orders/:id` receives against an order: `idempotency_key`, `lines` of `line_id`, `quantity` and optional `expiry_date` and `batch_number`, and optional `unknown_items`. More than ordered is accepted and flags the delivery for the owner. The same key again changes nothing.
-- `POST /api/v1/receiving/deliveries` records a delivery with no order: `idempotency_key` (it becomes the delivery's ID), `supplier_id`, optional `reference`, `lines` of `sku`, optional `pack_name`, `quantity` and optional `expiry_date`, and optional `unknown_items`. Stock goes in at once; the delivery is flagged and its lines have no cost until the owner enters it.
+- `POST /api/v1/receiving/deliveries` records a delivery with no order: `idempotency_key` (it becomes the delivery's ID), optional `supplier_id` (leave it out for stock the owner bought themselves; the delivery then has `"supplier_id": null` and `"supplier": ""`), optional `reference`, `lines` of `sku`, optional `pack_name`, `quantity` and optional `expiry_date`, and optional `unknown_items`. Stock goes in at once; the delivery is flagged and its lines have no cost until the owner enters it.
 
 Quantities are packs when the line has a pack, grams for weighed items bought loose, and items otherwise. An unknown item has `name`, optional `barcode`, `unit_type` (`unit` or `weight_grams`), `quantity` (items or grams), and optional `expiry_date` and `note`. It moves no stock until the owner links it.
 

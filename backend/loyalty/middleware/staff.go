@@ -93,7 +93,7 @@ func ValidateStaffReceiveRequest(c *gin.Context) {
 func ValidateUnplannedDeliveryRequest(c *gin.Context) {
 	req := dto.UnplannedDeliveryRequest{}
 	if err := c.ShouldBindJSON(&req); err != nil {
-		abortValidation(c, "idempotency_key and supplier_id are required; each line needs sku and a quantity; dates look like 2026-12-20")
+		abortValidation(c, "idempotency_key is required; each line needs sku and a quantity; dates look like 2026-12-20")
 		return
 	}
 	if len(req.Lines) == 0 && len(req.UnknownItems) == 0 {

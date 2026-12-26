@@ -40,7 +40,8 @@ export default function ReceiveApp() {
   }, [load])
 
   async function logout() {
-    await ownerFetch('/api/v1/receiving/logout', { method: 'POST' }).catch(() => undefined)
+    const path = me?.is_owner ? '/api/v1/owner/logout' : '/api/v1/receiving/logout'
+    await ownerFetch(path, { method: 'POST' }).catch(() => undefined)
     setMe(null)
     setView({ kind: 'orders' })
     setState('login')
@@ -58,7 +59,8 @@ export default function ReceiveApp() {
         {state === 'ready' && me && (
           <div className="status">
             <span>{me.name}</span>
-            {!me.is_owner && <button type="button" className="settings-link" onClick={logout}>Log out</button>}
+            {me.is_owner && <a className="settings-link" href="/owner">Dashboard</a>}
+            <button type="button" className="settings-link" onClick={logout}>Sign out</button>
           </div>
         )}
       </header>
@@ -93,7 +95,7 @@ export default function ReceiveApp() {
         <main className="receive-pad stack">
           <section className="card stack">
             <h1>Delivery saved</h1>
-            <p>From {view.receipt.supplier}. The stock is in.</p>
+            <p>{view.receipt.supplier ? `From ${view.receipt.supplier}. ` : ''}The stock is in.</p>
             {view.receipt.needs_review && <p className="notice">The owner will check this delivery: it had no order, more than ordered, or items not in the system.</p>}
             <ul className="rows">
               {view.receipt.lines

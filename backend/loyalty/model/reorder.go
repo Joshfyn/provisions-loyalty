@@ -248,7 +248,7 @@ func (s *ReorderSuggestion) AcceptReorderSuggestion(ctx context.Context, db db.D
 		return nil, err
 	}
 
-	po := PurchaseOrder{SupplierID: s.SupplierID}
+	po := PurchaseOrder{SupplierID: &s.SupplierID}
 	line := NewOrderLine{SKU: s.SKU, PackName: s.PackName, QuantityOrdered: s.Packs, UnitCostKobo: &unitCost}
 	if err := po.CreatePurchaseOrder(ctx, db, []NewOrderLine{line}); err != nil {
 		return nil, err

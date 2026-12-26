@@ -69,10 +69,6 @@ export default function NoOrderDelivery({ onDone, onBack }: Props) {
 
   async function submit() {
     setError('')
-    if (!supplierID) {
-      setError('Pick who delivered it.')
-      return
-    }
     const lines: Record<string, unknown>[] = []
     for (const r of rows) {
       const quantity = parseCount(r.count, r.product.unit_type, r.packName)
@@ -93,7 +89,7 @@ export default function NoOrderDelivery({ onDone, onBack }: Props) {
           method: 'POST',
           body: JSON.stringify({
             idempotency_key: key,
-            supplier_id: Number(supplierID),
+            ...(supplierID ? { supplier_id: Number(supplierID) } : {}),
             ...(reference.trim() ? { reference: reference.trim() } : {}),
             lines,
             unknown_items: unknown,
@@ -132,9 +128,9 @@ export default function NoOrderDelivery({ onDone, onBack }: Props) {
 
       <section className="card stack">
         <label>
-          Who delivered it
+          Who delivered it (optional)
           <select id="supplier" value={supplierID} onChange={(e) => setSupplierID(e.target.value)}>
-            <option value="">Pick a supplier</option>
+            <option value="">No supplier: the owner bought it</option>
             {suppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
           </select>
         </label>
@@ -146,7 +142,7 @@ export default function NoOrderDelivery({ onDone, onBack }: Props) {
 
       <section className="card stack">
         <h2>Items</h2>
-        <p className="hint">Scan each pack, or search by name.</p>
+        <p className="hint">Scan each pack, or start typing a name.</p>
         <ProductSearch onPick={add} />
         <ul className="receive-lines">
           {rows.map((r, i) => {

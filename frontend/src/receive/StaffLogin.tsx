@@ -50,7 +50,7 @@ export default function StaffLogin({ onDone }: Props) {
         </label>
         {error && <p className="error" role="alert">{error}</p>}
         <button type="submit" className="primary" disabled={busy || !username || pin.length < 4}>{busy ? 'Checking…' : 'Log in'}</button>
-        <p className="hint">Ask the owner for your username and PIN.</p>
+        <p className="hint">Ask the owner for your username and PIN. The owner can <a href="/owner">open the dashboard</a> instead.</p>
       </form>
     </main>
   )

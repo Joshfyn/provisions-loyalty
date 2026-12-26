@@ -100,7 +100,7 @@ function DeliveryCard({ delivery, onChanged }: { delivery: Delivery; onChanged: 
   return (
     <section className="card stack">
       <div className="line-head">
-        <h2>{delivery.supplier}</h2>
+        <h2>{delivery.supplier || 'No supplier: bought by the owner'}</h2>
         <span className="muted">
           {new Date(delivery.created_at).toLocaleDateString('en-NG', { day: 'numeric', month: 'short' })} · received by {delivery.received_by}
           {delivery.reference && ` · Ref ${delivery.reference}`}

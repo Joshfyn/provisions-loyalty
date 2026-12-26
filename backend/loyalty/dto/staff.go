@@ -59,9 +59,10 @@ type UnplannedLineRequest struct {
 }
 
 // UnplannedDeliveryRequest is a delivery that came with no order. The idempotency key becomes its ID.
+// The supplier is optional, for stock the owner bought themselves.
 type UnplannedDeliveryRequest struct {
 	IdempotencyKey string                 `json:"idempotency_key" binding:"required,uuid"`
-	SupplierID     int64                  `json:"supplier_id" binding:"required,gt=0"`
+	SupplierID     *int64                 `json:"supplier_id" binding:"omitempty,gt=0"`
 	Reference      *string                `json:"reference" binding:"omitempty,max=60"`
 	Lines          []UnplannedLineRequest `json:"lines" binding:"max=200,dive"`
 	UnknownItems   []UnknownItemRequest   `json:"unknown_items" binding:"max=50,dive"`

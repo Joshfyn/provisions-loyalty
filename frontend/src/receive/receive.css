@@ -170,3 +170,16 @@ button.big {
 input[aria-invalid='true'] {
   border-color: var(--red);
 }
+
+a.settings-link {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  border-radius: var(--radius);
+  text-decoration: none;
+}
+
+.search-box input[type='search'] {
+  -webkit-appearance: none;
+  appearance: none;
+}

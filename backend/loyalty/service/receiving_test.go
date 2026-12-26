@@ -1,8 +1,11 @@
 package service
 
 import (
+	"fmt"
+	"math/rand/v2"
 	"net/http"
 	"strconv"
+	"strings"
 )
 
 // asNewStaff logs in a new receiver and returns the cookie.
@@ -84,6 +87,36 @@ func (ts *TestSuiteData) TestCreateUnplannedDelivery() {
 		ts.Equal(true, d["unplanned"])
 		ts.Nil(d["lines"].([]interface{})[0].(map[string]interface{})["unit_cost_kobo"])
 		ts.Len(d["unknown_items"], 1)
+	})
+}
+
+func (ts *TestSuiteData) TestUnplannedWithoutSupplier() {
+	ts.Run("stock the owner bought themselves needs no supplier", func() {
+		sku := ts.newWeighedProduct()
+		key := newKey()
+		w := ts.asOwner(ts.asNewStaff(), http.MethodPost, "/api/v1/receiving/deliveries", map[string]interface{}{
+			"idempotency_key": key,
+			"lines":           []map[string]interface{}{{"sku": sku, "quantity": 2_500}},
+		})
+		ts.Require().Equal(http.StatusCreated, w.Code, w.Body.String())
+		ts.Equal(2_500.0, ts.stockOf(sku)["quantity_on_hand"])
+		ts.Nil(ts.deliveryToCheck(key)["supplier_id"])
+	})
+}
+
+func (ts *TestSuiteData) TestSearchReceivingProducts() {
+	ts.Run("names that start with the typed text come first", func() {
+		word := fmt.Sprintf("Zq%06d", rand.IntN(1_000_000))
+		for _, name := range []string{"Sample " + word + " Wings", word + " Lap"} {
+			ts.Require().Equal(http.StatusCreated, ts.doRequest(http.MethodPost, "/api/v1/products", map[string]interface{}{
+				"sku": randomSKU(), "name": name, "category": "test", "unit_type": "unit", "unit_price_kobo": 100_000,
+			}).Code)
+		}
+		w := ts.doRequest(http.MethodGet, "/api/v1/receiving/products?q="+strings.ToLower(word[:5]), nil)
+		ts.Require().Equal(http.StatusOK, w.Code, w.Body.String())
+		products := ts.decode(w)["products"].([]interface{})
+		ts.Require().Len(products, 2)
+		ts.Equal(word+" Lap", products[0].(map[string]interface{})["name"])
 	})
 }
 

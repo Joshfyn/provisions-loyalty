@@ -143,7 +143,7 @@ func (svc *LoyaltyService) GetSuppliers(c *gin.Context) {
 func (svc *LoyaltyService) CreatePurchaseOrder(c *gin.Context) {
 	req := c.MustGet(middleware.ReqBodyCreatePurchaseOrder).(dto.CreatePurchaseOrderRequest)
 
-	po := model.PurchaseOrder{SupplierID: req.SupplierID, Reference: req.Reference}
+	po := model.PurchaseOrder{SupplierID: &req.SupplierID, Reference: req.Reference}
 	err := pgx.BeginFunc(c.Request.Context(), svc.DB, func(tx pgx.Tx) error {
 		return po.CreatePurchaseOrder(c.Request.Context(), tx, toOrderLines(req.Lines))
 	})

@@ -101,21 +101,24 @@ func (svc *LoyaltyService) StaffLogout(c *gin.Context) {
 }
 
 // RequireStaffOrOwner lets in a signed-in staff member or the owner. The owner can do everything staff can.
+// A staff login comes first, so a staff member on a device the owner also used works as themselves.
 func (svc *LoyaltyService) RequireStaffOrOwner(c *gin.Context) {
-	owner, err := svc.isOwner(c)
-	if err == nil && !owner {
-		if token, cookieErr := c.Cookie(StaffCookie); cookieErr == nil && token != "" {
-			var staff model.Staff
-			staff, err = model.GetStaffBySession(c.Request.Context(), svc.DB, ownerauth.HashToken(token))
-			if err == nil {
-				c.Set(middleware.CtxStaff, staff)
-				c.Next()
-				return
-			}
-			if errors.Is(err, pgx.ErrNoRows) {
-				err = nil
-			}
+	var err error
+	if token, cookieErr := c.Cookie(StaffCookie); cookieErr == nil && token != "" {
+		var staff model.Staff
+		staff, err = model.GetStaffBySession(c.Request.Context(), svc.DB, ownerauth.HashToken(token))
+		if err == nil {
+			c.Set(middleware.CtxStaff, staff)
+			c.Next()
+			return
 		}
+		if errors.Is(err, pgx.ErrNoRows) {
+			err = nil
+		}
+	}
+	owner := false
+	if err == nil {
+		owner, err = svc.isOwner(c)
 	}
 	if err != nil {
 		svc.Logger.Errorf(c.Request, "RequireStaffOrOwner failed to check the session: %v", err)

@@ -2,6 +2,7 @@ package service
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"strings"
 )
 
@@ -75,6 +76,24 @@ func (ts *TestSuiteData) TestStaffLogin() {
 			}
 		})
 	}
+}
+
+func (ts *TestSuiteData) TestReceivingMe() {
+	ts.Run("a staff login comes first on a device where the owner is also logged in", func() {
+		_, username := ts.newStaff()
+		staffCookie, _ := ts.staffSession(username, testStaffPIN)
+		ownerCookie, _ := ts.ownerSession(testOwnerPassword)
+		ts.Require().NotNil(staffCookie)
+		ts.Require().NotNil(ownerCookie)
+
+		req := ts.jsonRequest(http.MethodGet, "/api/v1/receiving/me", nil)
+		req.AddCookie(ownerCookie)
+		req.AddCookie(staffCookie)
+		w := httptest.NewRecorder()
+		testRouter.ServeHTTP(w, req)
+		ts.Require().Equal(http.StatusOK, w.Code)
+		ts.Equal("Sample Staff", ts.decode(w)["name"])
+	})
 }
 
 func (ts *TestSuiteData) TestStaffCannotAdmin() {

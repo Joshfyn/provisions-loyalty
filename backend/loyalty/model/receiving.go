@@ -3,6 +3,7 @@ package model
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/gofrs/uuid"
@@ -155,7 +156,11 @@ func ListSupplierNames(ctx context.Context, db db.DBTX) ([]SupplierName, error) 
 	return names, rows.Err()
 }
 
-// SearchProducts finds active products by barcode (gtin set) or by words in the name or SKU, at most 20.
+// likeEscaper stops typed % and _ from acting as LIKE wildcards.
+var likeEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+
+// SearchProducts finds active products by barcode (gtin set) or by text anywhere in the name or SKU, at most 20.
+// Names that start with the text come first, then names with a word that starts with it.
 func SearchProducts(ctx context.Context, db db.DBTX, text, gtin string) ([]ReceivingProduct, error) {
 	rows, err := db.Query(ctx, `
 		SELECT      p.id, p.sku, p.name, p.unit_type, matched.name
@@ -175,9 +180,14 @@ func SearchProducts(ctx context.Context, db db.DBTX, text, gtin string) ([]Recei
 		                ($2 <> '' AND EXISTS (SELECT 1 FROM product_barcodes b WHERE b.product_id = p.id AND b.gtin = $2))
 		                OR ($2 = '' AND (p.name ILIKE '%' || $1 || '%' OR p.sku ILIKE '%' || $1 || '%'))
 		            )
-		ORDER BY    p.name
+		ORDER BY    CASE
+		                WHEN p.name ILIKE $1 || '%' THEN 0
+		                WHEN p.name ILIKE '% ' || $1 || '%' THEN 1
+		                ELSE 2
+		            END,
+		            p.name
 		LIMIT       20`,
-		text,
+		likeEscaper.Replace(text),
 		gtin,
 	)
 	if err != nil {
