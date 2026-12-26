@@ -30,6 +30,17 @@ func NewLoyaltyRouter(svc *LoyaltyService) *gin.Engine {
 	r.POST("/api/v1/owner/login", middleware.ValidateOwnerLoginRequest, svc.OwnerLogin)
 	r.POST("/api/v1/owner/logout", svc.OwnerLogout)
 
+	r.POST("/api/v1/receiving/login", middleware.ValidateStaffLoginRequest, svc.StaffLogin)
+	r.POST("/api/v1/receiving/logout", svc.StaffLogout)
+
+	receiving := r.Group("/api/v1/receiving", svc.RequireStaffOrOwner)
+	receiving.GET("/me", svc.GetReceivingMe)
+	receiving.GET("/orders", svc.GetReceivingOrders)
+	receiving.POST("/orders/:id", middleware.ValidateStaffReceiveRequest, svc.StaffReceiveOrder)
+	receiving.GET("/suppliers", svc.GetReceivingSuppliers)
+	receiving.GET("/products", middleware.ValidateProductSearchRequest, svc.SearchReceivingProducts)
+	receiving.POST("/deliveries", middleware.ValidateUnplannedDeliveryRequest, svc.CreateUnplannedDelivery)
+
 	owner := r.Group("/api/v1", svc.RequireOwner)
 	owner.GET("/dashboard", svc.GetDashboard)
 	owner.GET("/exports/customers.csv", svc.ExportCustomers)
@@ -68,6 +79,14 @@ func NewLoyaltyRouter(svc *LoyaltyService) *gin.Engine {
 	owner.POST("/purchase-orders/:id/order", middleware.ValidateOrderIDParam, svc.MarkOrdered)
 	owner.POST("/purchase-orders/:id/receive", middleware.ValidateStockEventRequest, svc.ReceivePurchaseOrder)
 	owner.POST("/purchase-orders/:id/returns", middleware.ValidateStockEventRequest, svc.ReturnToSupplier)
+
+	owner.GET("/staff", svc.ListStaff)
+	owner.POST("/staff", middleware.ValidateCreateStaffRequest, svc.CreateStaff)
+	owner.PATCH("/staff/:id", middleware.ValidateUpdateStaffRequest, svc.UpdateStaff)
+	owner.GET("/deliveries/to-check", svc.GetDeliveriesToCheck)
+	owner.POST("/deliveries/:id/costs", middleware.ValidateSetLineCostsRequest, svc.SetDeliveryCosts)
+	owner.POST("/deliveries/:id/unknown-items/:item_id", middleware.ValidateResolveUnknownItemRequest, svc.ResolveDeliveryItem)
+	owner.POST("/deliveries/:id/confirm", middleware.ValidateOrderIDParam, svc.ConfirmDelivery)
 
 	return r
 }

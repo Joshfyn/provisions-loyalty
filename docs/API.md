@@ -230,6 +230,36 @@ curl -s -X POST localhost:8080/api/v1/purchase-orders/$PO/receive \
   -d '{"idempotency_key":"'$(uuidgen)'","lines":[{"line_id":1,"quantity":20}]}'
 ```
 
+## Staff and receiving
+
+The owner login is the super admin. Staff sign in with a username and PIN, and can only receive deliveries and note items that are not in the system. They never see cost prices.
+
+Owner only:
+
+- `GET /api/v1/staff` lists staff. `POST /api/v1/staff` with `name`, `username` (3 to 32 lowercase letters, digits, `.`, `-`, `_`) and `pin` (4 to 8 digits) adds one; a taken username is `409 username_taken`.
+- `PATCH /api/v1/staff/:id` with `is_active` and/or a new `pin`. Switching someone off or setting a new PIN ends their sessions.
+
+Staff, or the owner:
+
+- `POST /api/v1/receiving/login` with `username` and `pin` sets an HttpOnly `staff_session` cookie for 12 hours. A wrong username or PIN is `401`. Five wrong PINs in a row lock the login for 15 minutes (`429 staff_locked`). `POST /api/v1/receiving/logout` ends it.
+- `GET /api/v1/receiving/me` says who is signed in.
+- `GET /api/v1/receiving/orders` lists orders waiting for delivery, with expected quantities and no costs.
+- `GET /api/v1/receiving/products?q=...` finds products by barcode, or by words in the name or SKU, with their pack sizes.
+- `GET /api/v1/receiving/suppliers` lists supplier names.
+- `POST /api/v1/receiving/orders/:id` receives against an order: `idempotency_key`, `lines` of `line_id`, `quantity` and optional `expiry_date` and `batch_number`, and optional `unknown_items`. More than ordered is accepted and flags the delivery for the owner. The same key again changes nothing.
+- `POST /api/v1/receiving/deliveries` records a delivery with no order: `idempotency_key` (it becomes the delivery's ID), `supplier_id`, optional `reference`, `lines` of `sku`, optional `pack_name`, `quantity` and optional `expiry_date`, and optional `unknown_items`. Stock goes in at once; the delivery is flagged and its lines have no cost until the owner enters it.
+
+Quantities are packs when the line has a pack, grams for weighed items bought loose, and items otherwise. An unknown item has `name`, optional `barcode`, `unit_type` (`unit` or `weight_grams`), `quantity` (items or grams), and optional `expiry_date` and `note`. It moves no stock until the owner links it.
+
+Staff answers never include costs: they get the delivery's lines, its status and `needs_review`.
+
+Owner checks, all owner only:
+
+- `GET /api/v1/deliveries/to-check` lists flagged deliveries with costs, who received them, `over_received_line_ids` and `unknown_items`.
+- `POST /api/v1/deliveries/:id/costs` with `lines` of `line_id` and `unit_cost_kobo` (per pack, or per item or kg when loose) enters costs for lines that have none and updates the average cost, leaving the rest of the stock at its old average. A line that already has a cost is `409 cost_already_set`.
+- `POST /api/v1/deliveries/:id/unknown-items/:item_id` with `sku` links the item to a product and puts it into stock as a new line with no cost yet, or with `"dismiss": true` drops it. A weighed item can't link to a product sold by the item, or the other way round (`409 unit_mismatch`). An item already dealt with is `409 item_resolved`.
+- `POST /api/v1/deliveries/:id/confirm` clears the flag. It is `409 review_incomplete` while a line has no cost or an unknown item is pending.
+
 ## Expiry and waste
 
 Owner key only.

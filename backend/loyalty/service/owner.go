@@ -87,26 +87,31 @@ func (svc *LoyaltyService) OwnerLogout(c *gin.Context) {
 	c.Status(http.StatusNoContent)
 }
 
-// RequireOwner lets in the owner by session cookie or by X-OWNER-KEY, and refuses everyone else with 401.
-func (svc *LoyaltyService) RequireOwner(c *gin.Context) {
+// isOwner reports whether the request carries the owner key or a live owner session.
+func (svc *LoyaltyService) isOwner(c *gin.Context) (bool, error) {
 	key := os.Getenv("OWNER_API_KEY")
 	if got := c.GetHeader("X-OWNER-KEY"); got != "" && key != "" && subtle.ConstantTimeCompare([]byte(got), []byte(key)) == 1 {
+		return true, nil
+	}
+	if token, err := c.Cookie(OwnerCookie); err == nil && token != "" {
+		return model.OwnerSessionValid(c.Request.Context(), svc.DB, ownerauth.HashToken(token))
+	}
+	return false, nil
+}
+
+// RequireOwner lets in the owner by session cookie or by X-OWNER-KEY, and refuses everyone else with 401.
+func (svc *LoyaltyService) RequireOwner(c *gin.Context) {
+	ok, err := svc.isOwner(c)
+	if err != nil {
+		svc.Logger.Errorf(c.Request, "RequireOwner failed to check the session: %v", err)
+		c.AbortWithStatusJSON(http.StatusInternalServerError, dto.ErrorResponse{Error: dto.CodeInternal, Message: "internal server error"})
+		return
+	}
+	if ok {
 		c.Next()
 		return
 	}
-	if token, err := c.Cookie(OwnerCookie); err == nil && token != "" {
-		ok, err := model.OwnerSessionValid(c.Request.Context(), svc.DB, ownerauth.HashToken(token))
-		if err != nil {
-			svc.Logger.Errorf(c.Request, "RequireOwner failed to check the session: %v", err)
-			c.AbortWithStatusJSON(http.StatusInternalServerError, dto.ErrorResponse{Error: dto.CodeInternal, Message: "internal server error"})
-			return
-		}
-		if ok {
-			c.Next()
-			return
-		}
-	}
-	if key == "" && svc.OwnerPasswordHash == "" {
+	if os.Getenv("OWNER_API_KEY") == "" && svc.OwnerPasswordHash == "" {
 		c.AbortWithStatusJSON(http.StatusServiceUnavailable, gin.H{"error": "owner routes are off; set OWNER_API_KEY or OWNER_PASSWORD_HASH"})
 		return
 	}

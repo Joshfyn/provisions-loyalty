@@ -28,7 +28,7 @@ func toOrderLines(reqs []dto.OrderLineRequest) []model.NewOrderLine {
 			SKU:             r.SKU,
 			PackName:        r.PackName,
 			QuantityOrdered: r.QuantityOrdered,
-			UnitCostKobo:    r.UnitCostKobo,
+			UnitCostKobo:    &r.UnitCostKobo,
 		}
 	}
 	return lines
@@ -59,7 +59,7 @@ func respondPurchaseError(c *gin.Context, err error) bool {
 	var pgErr *pgconn.PgError
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
-		respondWithError(c, http.StatusNotFound, dto.CodeNotFound, "purchase order not found")
+		respondWithError(c, http.StatusNotFound, dto.CodeNotFound, "purchase order or item not found")
 	case errors.As(err, &unknown):
 		respondWithError(c, http.StatusBadRequest, dto.CodeUnknownProduct, unknown.Error())
 	case errors.Is(err, model.ErrUnknownLine):
@@ -72,6 +72,14 @@ func respondPurchaseError(c *gin.Context, err error) bool {
 		respondWithError(c, http.StatusConflict, dto.CodeOverReceipt, err.Error())
 	case errors.Is(err, model.ErrOverReturn):
 		respondWithError(c, http.StatusConflict, dto.CodeOverReturn, err.Error())
+	case errors.Is(err, model.ErrCostAlreadySet):
+		respondWithError(c, http.StatusConflict, dto.CodeCostAlreadySet, err.Error())
+	case errors.Is(err, model.ErrItemResolved):
+		respondWithError(c, http.StatusConflict, dto.CodeItemResolved, err.Error())
+	case errors.Is(err, model.ErrUnitMismatch):
+		respondWithError(c, http.StatusConflict, dto.CodeUnitMismatch, err.Error())
+	case errors.Is(err, model.ErrReviewIncomplete):
+		respondWithError(c, http.StatusConflict, dto.CodeReviewIncomplete, err.Error())
 	case errors.As(err, &pgErr) && pgErr.Code == "23503":
 		respondWithError(c, http.StatusBadRequest, dto.CodeValidation, "supplier does not exist")
 	default:
@@ -179,7 +187,8 @@ func (svc *LoyaltyService) MarkOrdered(c *gin.Context) {
 // ReceivePurchaseOrder books a delivery into stock. A repeated idempotency key changes nothing.
 func (svc *LoyaltyService) ReceivePurchaseOrder(c *gin.Context) {
 	svc.stockEvent(c, "ReceivePurchaseOrder", "receipt", func(ctx context.Context, tx pgx.Tx, po *model.PurchaseOrder, quantities []model.LineQuantity) error {
-		return po.Receive(ctx, tx, quantities)
+		_, err := po.Receive(ctx, tx, quantities, false)
+		return err
 	})
 }
 
@@ -200,7 +209,7 @@ func (svc *LoyaltyService) stockEvent(c *gin.Context, name, kind string, apply f
 		return
 	}
 	err := pgx.BeginFunc(ctx, svc.DB, func(tx pgx.Tx) error {
-		claimed, err := po.ClaimEvent(ctx, tx, uuid.FromStringOrNil(req.IdempotencyKey), kind)
+		claimed, err := po.ClaimEvent(ctx, tx, uuid.FromStringOrNil(req.IdempotencyKey), kind, nil)
 		if err != nil || !claimed {
 			return err
 		}

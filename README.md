@@ -124,6 +124,16 @@ echo "a long password of your own" | go run ./owner-password
 
 Restart the loyalty service, run the cashier app (above), and open http://localhost:5173/owner (or http://localhost:4173/owner for the built app) on a phone or computer.
 
+## Receive deliveries
+
+Staff receive deliveries at http://localhost:5173/receive (or `/receive` on the built app). The owner adds each staff member under **Staff** on the owner dashboard, with a username and a 4 to 8 digit PIN. Staff can:
+
+- count a delivery against an order, with expiry dates;
+- record a delivery that came with no order;
+- note an item that isn't in the system, with its name, barcode and count.
+
+Staff can't add products or see cost prices. Deliveries with no order, more than was ordered, or unknown items show under **Deliveries** for the owner, who enters the cost prices, adds or links each unknown item (its stock goes in then) and confirms. Only the owner adds products, under **Products**.
+
 ## Run the nightly jobs
 
 Customer stats, segments, the at-risk list and reorder suggestions come from one nightly job. Run it once by hand:

@@ -47,22 +47,26 @@ type PurchaseOrderLine struct {
 	PackName         *string          `json:"pack_name"`
 	PackQuantity     int64            `json:"pack_quantity"`
 	QuantityOrdered  int64            `json:"quantity_ordered"`
-	UnitCostKobo     int64            `json:"unit_cost_kobo"`
+	UnitCostKobo     *int64           `json:"unit_cost_kobo"`
 	QuantityReceived int64            `json:"quantity_received"`
 	QuantityReturned int64            `json:"quantity_returned"`
+	// Loose is true when the line is not in packs, so a weighed line counts grams.
+	Loose bool `json:"-"`
 }
 
 // PurchaseOrder is an order to a supplier and what has arrived against it.
 type PurchaseOrder struct {
-	ID         uuid.UUID           `json:"id"`
-	SupplierID int64               `json:"supplier_id"`
-	Supplier   string              `json:"supplier"`
-	Status     string              `json:"status"`
-	Reference  *string             `json:"reference"`
-	CreatedAt  time.Time           `json:"created_at"`
-	OrderedAt  *time.Time          `json:"ordered_at"`
-	ReceivedAt *time.Time          `json:"received_at"`
-	Lines      []PurchaseOrderLine `json:"lines"`
+	ID          uuid.UUID           `json:"id"`
+	SupplierID  int64               `json:"supplier_id"`
+	Supplier    string              `json:"supplier"`
+	Status      string              `json:"status"`
+	Reference   *string             `json:"reference"`
+	Unplanned   bool                `json:"unplanned"`
+	NeedsReview bool                `json:"needs_review"`
+	CreatedAt   time.Time           `json:"created_at"`
+	OrderedAt   *time.Time          `json:"ordered_at"`
+	ReceivedAt  *time.Time          `json:"received_at"`
+	Lines       []PurchaseOrderLine `json:"lines"`
 }
 
 // NewOrderLine is a line to put on an order, before it is resolved to product IDs.
@@ -70,7 +74,8 @@ type NewOrderLine struct {
 	SKU             string
 	PackName        *string
 	QuantityOrdered int64
-	UnitCostKobo    int64
+	// UnitCostKobo is nil when the cost is not known yet.
+	UnitCostKobo *int64
 }
 
 // LineQuantity is a quantity received or returned against one order line.
@@ -128,7 +133,8 @@ func (po *PurchaseOrder) CreatePurchaseOrder(ctx context.Context, db db.DBTX, li
 	if err != nil {
 		return err
 	}
-	return po.insertLines(ctx, db, lines)
+	_, err = po.insertLines(ctx, db, lines)
+	return err
 }
 
 // ReplaceLines swaps every line on a draft order.
@@ -142,7 +148,8 @@ func (po *PurchaseOrder) ReplaceLines(ctx context.Context, db db.DBTX, lines []N
 	if _, err := db.Exec(ctx, "DELETE FROM purchase_order_lines WHERE purchase_order_id = $1", po.ID); err != nil {
 		return err
 	}
-	return po.insertLines(ctx, db, lines)
+	_, err := po.insertLines(ctx, db, lines)
+	return err
 }
 
 // MarkOrdered moves a draft order to ordered.
@@ -163,9 +170,11 @@ func (po *PurchaseOrder) MarkOrdered(ctx context.Context, db db.DBTX) error {
 	return err
 }
 
-func (po *PurchaseOrder) insertLines(ctx context.Context, db db.DBTX, lines []NewOrderLine) error {
-	for _, l := range lines {
-		tag, err := db.Exec(ctx, `
+// insertLines adds lines to the order and returns their IDs in the same order.
+func (po *PurchaseOrder) insertLines(ctx context.Context, db db.DBTX, lines []NewOrderLine) ([]int64, error) {
+	ids := make([]int64, len(lines))
+	for i, l := range lines {
+		err := db.QueryRow(ctx, `
 			INSERT INTO purchase_order_lines
 			            (purchase_order_id, product_id, pack_size_id, pack_quantity, quantity_ordered, unit_cost_kobo)
 			SELECT      $1, p.id, ps.id, COALESCE(ps.quantity_or_grams, 1), $4, $5
@@ -174,21 +183,22 @@ func (po *PurchaseOrder) insertLines(ctx context.Context, db db.DBTX, lines []Ne
 			    ON      ps.product_id   = p.id
 			    AND     ps.name         = $3
 			WHERE       p.sku           = $2
-			    AND     ($3::text IS NULL OR ps.id IS NOT NULL)`,
+			    AND     ($3::text IS NULL OR ps.id IS NOT NULL)
+			RETURNING   id`,
 			po.ID,
 			l.SKU,
 			l.PackName,
 			l.QuantityOrdered,
 			l.UnitCostKobo,
-		)
-		if err != nil {
-			return err
+		).Scan(&ids[i])
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, &UnknownProductError{SKU: l.SKU, PackName: l.PackName}
 		}
-		if tag.RowsAffected() == 0 {
-			return &UnknownProductError{SKU: l.SKU, PackName: l.PackName}
+		if err != nil {
+			return nil, err
 		}
 	}
-	return nil
+	return ids, nil
 }
 
 // UnknownProductError names an order line whose SKU or pack size does not exist.
@@ -211,21 +221,22 @@ func (po *PurchaseOrder) lockStatus(ctx context.Context, db db.DBTX) error {
 // GetPurchaseOrder loads an order with its supplier name and lines.
 func (po *PurchaseOrder) GetPurchaseOrder(ctx context.Context, db db.DBTX) error {
 	err := db.QueryRow(ctx, `
-		SELECT      po.supplier_id, s.name, po.status, po.reference,
+		SELECT      po.supplier_id, s.name, po.status, po.reference, po.unplanned, po.needs_review,
 		            po.created_at, po.ordered_at, po.received_at
 		FROM        purchase_orders po
 		INNER JOIN  suppliers s
 		    ON      s.id    = po.supplier_id
 		WHERE       po.id   = $1`,
 		po.ID,
-	).Scan(&po.SupplierID, &po.Supplier, &po.Status, &po.Reference, &po.CreatedAt, &po.OrderedAt, &po.ReceivedAt)
+	).Scan(&po.SupplierID, &po.Supplier, &po.Status, &po.Reference, &po.Unplanned, &po.NeedsReview, &po.CreatedAt, &po.OrderedAt, &po.ReceivedAt)
 	if err != nil {
 		return err
 	}
 
 	rows, err := db.Query(ctx, `
 		SELECT      l.id, l.product_id, p.sku, p.name, p.unit_type, ps.name, l.pack_quantity,
-		            l.quantity_ordered, l.unit_cost_kobo, l.quantity_received, l.quantity_returned
+		            l.quantity_ordered, l.unit_cost_kobo, l.quantity_received, l.quantity_returned,
+		            l.pack_size_id IS NULL
 		FROM        purchase_order_lines l
 		INNER JOIN  products p
 		    ON      p.id    = l.product_id
@@ -244,7 +255,7 @@ func (po *PurchaseOrder) GetPurchaseOrder(ctx context.Context, db db.DBTX) error
 	for rows.Next() {
 		var l PurchaseOrderLine
 		err := rows.Scan(&l.ID, &l.ProductID, &l.SKU, &l.Name, &l.UnitType, &l.PackName, &l.PackQuantity,
-			&l.QuantityOrdered, &l.UnitCostKobo, &l.QuantityReceived, &l.QuantityReturned)
+			&l.QuantityOrdered, &l.UnitCostKobo, &l.QuantityReceived, &l.QuantityReturned, &l.Loose)
 		if err != nil {
 			return err
 		}
@@ -254,16 +265,18 @@ func (po *PurchaseOrder) GetPurchaseOrder(ctx context.Context, db db.DBTX) error
 }
 
 // ClaimEvent records a receipt or return key and reports false when it was already used.
-func (po *PurchaseOrder) ClaimEvent(ctx context.Context, db db.DBTX, key uuid.UUID, kind string) (bool, error) {
+// staffID is who did it, or nil for the owner.
+func (po *PurchaseOrder) ClaimEvent(ctx context.Context, db db.DBTX, key uuid.UUID, kind string, staffID *uuid.UUID) (bool, error) {
 	var id uuid.UUID
 	err := db.QueryRow(ctx, `
-		INSERT INTO purchase_order_events (idempotency_key, purchase_order_id, kind)
-		VALUES      ($1, $2, $3)
+		INSERT INTO purchase_order_events (idempotency_key, purchase_order_id, kind, staff_id)
+		VALUES      ($1, $2, $3, $4)
 		ON CONFLICT (idempotency_key) DO NOTHING
 		RETURNING   id`,
 		key,
 		po.ID,
 		kind,
+		staffID,
 	).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
@@ -272,50 +285,95 @@ func (po *PurchaseOrder) ClaimEvent(ctx context.Context, db db.DBTX, key uuid.UU
 }
 
 // Receive adds delivered stock, updates each product's average cost and the order status.
-func (po *PurchaseOrder) Receive(ctx context.Context, db db.DBTX, quantities []LineQuantity) error {
+// With allowOver, more than is outstanding is accepted and the order is flagged for the owner to check;
+// otherwise it is ErrOverReceipt. It reports whether any line went over.
+func (po *PurchaseOrder) Receive(ctx context.Context, db db.DBTX, quantities []LineQuantity, allowOver bool) (bool, error) {
 	if err := po.lockStatus(ctx, db); err != nil {
-		return err
+		return false, err
 	}
 	if po.Status != "ordered" && po.Status != "part_received" {
-		return ErrOrderNotReceivable
+		return false, ErrOrderNotReceivable
 	}
 
+	over := false
 	for _, q := range quantities {
 		line, err := po.lockLine(ctx, db, q.LineID)
 		if err != nil {
-			return err
+			return false, err
 		}
 		if q.Quantity > line.QuantityOrdered-line.QuantityReceived {
-			return ErrOverReceipt
+			if !allowOver {
+				return false, ErrOverReceipt
+			}
+			over = true
 		}
+		if err := po.bookLine(ctx, db, line, q); err != nil {
+			return false, err
+		}
+	}
+	if over {
+		if err := po.flagForReview(ctx, db); err != nil {
+			return false, err
+		}
+	}
+	return over, po.updateReceivedStatus(ctx, db)
+}
 
-		baseQuantity := q.Quantity * line.PackQuantity
-		receivedValue := q.Quantity * line.UnitCostKobo
-		unitCost, err := applyReceivedCost(ctx, db, line.ProductID, line.UnitType, baseQuantity, receivedValue)
+// bookLine puts a received quantity into stock as a movement and a batch. A line with no cost yet
+// leaves the average cost alone until the owner enters it.
+func (po *PurchaseOrder) bookLine(ctx context.Context, db db.DBTX, line PurchaseOrderLine, q LineQuantity) error {
+	baseQuantity := q.Quantity * line.PackQuantity
+	var movementCost *int64
+	var batchCost int64
+	if line.UnitCostKobo != nil {
+		unitCost, err := applyReceivedCost(ctx, db, line.ProductID, line.UnitType, baseQuantity, line.value(q.Quantity))
 		if err != nil {
 			return err
 		}
-
-		_, err = db.Exec(ctx, `
-			INSERT INTO stock_movements (product_id, movement_type, quantity_delta, reference, unit_cost_kobo)
-			VALUES      ($1, 'received', $2, $3, $4)`,
-			line.ProductID,
-			baseQuantity,
-			po.ID.String(),
-			unitCost,
-		)
-		if err != nil {
-			return err
-		}
-		if err := addBatch(ctx, db, line, q, baseQuantity, unitCost); err != nil {
-			return err
-		}
-		_, err = db.Exec(ctx, "UPDATE purchase_order_lines SET quantity_received = quantity_received + $2 WHERE id = $1", line.ID, q.Quantity)
+		movementCost, batchCost = &unitCost, unitCost
+	} else {
+		// the batch needs a cost now, so it takes the current average until the real one is entered
+		err := db.QueryRow(ctx, "SELECT COALESCE((SELECT average_cost_kobo FROM product_costs WHERE product_id = $1), 0)", line.ProductID).Scan(&batchCost)
 		if err != nil {
 			return err
 		}
 	}
 
+	_, err := db.Exec(ctx, `
+		INSERT INTO stock_movements (product_id, movement_type, quantity_delta, reference, unit_cost_kobo)
+		VALUES      ($1, 'received', $2, $3, $4)`,
+		line.ProductID,
+		baseQuantity,
+		po.ID.String(),
+		movementCost,
+	)
+	if err != nil {
+		return err
+	}
+	if err := addBatch(ctx, db, line, q, baseQuantity, batchCost); err != nil {
+		return err
+	}
+	_, err = db.Exec(ctx, "UPDATE purchase_order_lines SET quantity_received = quantity_received + $2 WHERE id = $1", line.ID, q.Quantity)
+	return err
+}
+
+// value is what a quantity of this line cost. A loose weighed line counts grams at a cost per kilogram.
+func (l PurchaseOrderLine) value(quantity int64) int64 {
+	if l.UnitCostKobo == nil {
+		return 0
+	}
+	if l.Loose && l.UnitType == pricing.UnitTypeWeightGrams {
+		return roundDiv(quantity**l.UnitCostKobo, pricing.GramsPerKg)
+	}
+	return quantity * *l.UnitCostKobo
+}
+
+func (po *PurchaseOrder) flagForReview(ctx context.Context, db db.DBTX) error {
+	_, err := db.Exec(ctx, "UPDATE purchase_orders SET needs_review = TRUE, reviewed_at = NULL WHERE id = $1", po.ID)
+	return err
+}
+
+func (po *PurchaseOrder) updateReceivedStatus(ctx context.Context, db db.DBTX) error {
 	_, err := db.Exec(ctx, `
 		UPDATE  purchase_orders po
 		SET     status      = CASE WHEN o.done THEN 'received' ELSE 'part_received' END::purchase_order_status,
@@ -367,7 +425,7 @@ func (po *PurchaseOrder) lockLine(ctx context.Context, db db.DBTX, lineID int64)
 	var l PurchaseOrderLine
 	err := db.QueryRow(ctx, `
 		SELECT      l.id, l.product_id, p.unit_type, l.pack_quantity, l.quantity_ordered,
-		            l.unit_cost_kobo, l.quantity_received, l.quantity_returned
+		            l.unit_cost_kobo, l.quantity_received, l.quantity_returned, l.pack_size_id IS NULL
 		FROM        purchase_order_lines l
 		INNER JOIN  products p
 		    ON      p.id                    = l.product_id
@@ -376,7 +434,7 @@ func (po *PurchaseOrder) lockLine(ctx context.Context, db db.DBTX, lineID int64)
 		FOR UPDATE OF l`,
 		lineID,
 		po.ID,
-	).Scan(&l.ID, &l.ProductID, &l.UnitType, &l.PackQuantity, &l.QuantityOrdered, &l.UnitCostKobo, &l.QuantityReceived, &l.QuantityReturned)
+	).Scan(&l.ID, &l.ProductID, &l.UnitType, &l.PackQuantity, &l.QuantityOrdered, &l.UnitCostKobo, &l.QuantityReceived, &l.QuantityReturned, &l.Loose)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return l, ErrUnknownLine
 	}

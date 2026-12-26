@@ -34,6 +34,15 @@ const (
 	ReqBodyReport                 = "report"
 	ReqBodyOwnerLogin             = "owner_login"
 	ReqBodyCreateCampaign         = "create_campaign"
+	ReqBodyStaffLogin             = "staff_login"
+	ReqBodyCreateStaff            = "create_staff"
+	ReqBodyUpdateStaff            = "update_staff"
+	ReqBodyStaffReceive           = "staff_receive"
+	ReqBodyUnplannedDelivery      = "unplanned_delivery"
+	ReqBodyProductSearch          = "product_search"
+	ReqBodySetLineCosts           = "set_line_costs"
+	ReqBodyResolveUnknownItem     = "resolve_unknown_item"
+	CtxStaff                      = "staff"
 )
 
 const MaxSyncBodyBytes = 5 << 20

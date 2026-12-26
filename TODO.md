@@ -26,3 +26,9 @@ Work found while building that is not part of the current ticket.
 - [ ] `frontend/`: for production, serve the built app (`frontend/dist`) and the API from one origin, for example behind nginx or from the loyalty service, instead of `vite preview`. The API has no CORS, so the two must share an origin.
 - [ ] `frontend/src/components/SettingsScreen.tsx`: the store name on receipts is fixed to "Provisions Store"; add a field for it.
 - [ ] `frontend/src/components/CustomerPhone.tsx`: the till can't record that a customer agrees to WhatsApp or SMS messages, so consent is set only through `PUT /api/v1/customers/:phone/consent`; add a consent tick at the till.
+
+## Owner pages and receiving
+
+- [ ] `frontend/src/owner/ProductsView.tsx`: the owner can add products but not change a price, name or barcode from the dashboard yet; that still needs `PATCH /api/v1/products/:sku`.
+- [ ] `frontend/src/owner/StaffView.tsx`: a new PIN is typed into a browser prompt, which shows it on screen; use a proper PIN field.
+- [ ] `backend/loyalty/service/staff.go`: a wrong username answers faster than a wrong PIN, so timing can show which usernames exist; check the PIN against a dummy hash when the username is unknown.
