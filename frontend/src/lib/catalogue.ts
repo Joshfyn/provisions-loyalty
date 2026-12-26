@@ -1,3 +1,4 @@
+import { fromOurServer, UNREACHABLE } from './server'
 import { getSettings, saveProducts, saveSettings, type Product, type TillDatabase } from './db'
 
 interface FeedResponse {
@@ -30,6 +31,9 @@ export async function refreshCatalogue(db: TillDatabase, fetcher: typeof fetch =
       params.set('after_id', String(cursor.after_id))
     }
     const res = await fetcher(`/api/v1/products?${params}`, { headers: { 'X-DEVICE-KEY': settings.deviceKey } })
+    if (!fromOurServer(res)) {
+      throw new CatalogueError(UNREACHABLE, res.status)
+    }
     if (!res.ok) {
       throw new CatalogueError(res.status === 401 ? 'The till key was not accepted.' : 'Could not load products.', res.status)
     }

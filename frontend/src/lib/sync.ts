@@ -1,3 +1,4 @@
+import { fromOurServer, UNREACHABLE } from './server'
 import { getSettings, getSyncState, listPending, saveSyncState, type Sale, type SyncState, type TillDatabase } from './db'
 
 /** BATCH_SIZE stays well under the server's limit of 500 sales per request. */
@@ -63,6 +64,9 @@ export async function syncOutbox(db: TillDatabase, fetcher: typeof fetch = fetch
       const serverDate = Date.parse(res.headers.get('Date') ?? '')
       if (!Number.isNaN(serverDate)) {
         state.clockSkewMs = now() - (serverDate + (now() - sentAt) / 2)
+      }
+      if (!fromOurServer(res)) {
+        throw new Error(UNREACHABLE)
       }
       if (res.status === 401) {
         // the waiting sales stay in the outbox until the till is paired again

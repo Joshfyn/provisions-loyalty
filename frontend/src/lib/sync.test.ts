@@ -6,7 +6,7 @@ import { getSyncState, listPending, listRejected, openTillDB, saveSettings, type
 import { finishSale } from './sales'
 import { hasClockWarning, retryDelay, syncOutbox } from './sync'
 
-type Reply = { status: number; results?: (keys: string[]) => object[]; date?: Date }
+type Reply = { status: number; results?: (keys: string[]) => object[]; date?: Date; notOurs?: boolean }
 
 /** fakeServer answers each sync request with the next reply and keeps every idempotency key it was sent. */
 function fakeServer(replies: Reply[]) {
@@ -18,7 +18,7 @@ function fakeServer(replies: Reply[]) {
     const results = reply.results ? reply.results(keys) : keys.map((k: string) => ({ idempotency_key: k, status: 'created' }))
     return new Response(reply.status === 200 ? JSON.stringify({ results }) : 'server error', {
       status: reply.status,
-      headers: { Date: (reply.date ?? new Date()).toUTCString() },
+      headers: { Date: (reply.date ?? new Date()).toUTCString(), ...(reply.notOurs ? {} : { 'X-Request-ID': 'test' }) },
     })
   }) as typeof fetch
   return { fetcher, seen }
@@ -80,6 +80,16 @@ describe('syncOutbox', () => {
 
     expect((await getSyncState(db)).needsPairing).toBe(true)
     expect(await listPending(db)).toHaveLength(2)
+  })
+
+  it('a 401 from something in between, such as a codespace sign-in, does not ask to pair again', async () => {
+    const db = await tillWithSales('sync-401-proxy', 1)
+    const server = fakeServer([{ status: 401, notOurs: true }])
+
+    await syncOutbox(db, server.fetcher)
+
+    expect((await getSyncState(db)).needsPairing).toBeFalsy()
+    expect(await listPending(db)).toHaveLength(1)
   })
 
   it('warns when the till clock is 3 minutes off the server', async () => {

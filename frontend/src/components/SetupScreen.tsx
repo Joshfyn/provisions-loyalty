@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 
 import { CatalogueError, refreshCatalogue } from '../lib/catalogue'
+import { UNREACHABLE } from '../lib/server'
 import { getSettings, saveSettings, type TillDatabase } from '../lib/db'
 
 interface Props {
@@ -31,7 +32,7 @@ export default function SetupScreen({ db, onReady, waiting }: Props) {
       } else {
         await db.delete('settings', 'till')
       }
-      setError(err instanceof CatalogueError ? err.message : 'Could not reach the server. Check the network and try again.')
+      setError(err instanceof CatalogueError ? err.message : UNREACHABLE)
     } finally {
       setBusy(false)
     }
