@@ -47,6 +47,7 @@ Everything is running.
 
   Cashier app        $(url 4173 /)
   Owner dashboard    $(url 4173 /owner)
+  Receiving (staff)  $(url 4173 /receive)
   Message simulator  $(url 8081 /dev/simulator)
 
   Till key           $(cat "$LOCAL/till-key")
