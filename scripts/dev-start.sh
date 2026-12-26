@@ -12,6 +12,10 @@ mkdir -p "$LOCAL/bin" "$LOCAL/logs" "$LOCAL/pids"
 "$ROOT/scripts/dev-stop.sh" >/dev/null 2>&1 || true
 "$ROOT/scripts/pg-start.sh"
 
+echo "Applying new database changes"
+(cd "$ROOT/backend" && go run ./migrate -dir "$ROOT/migrations" && DATABASE_URL="$TEST_DATABASE_URL" go run ./migrate -dir "$ROOT/migrations") > "$LOCAL/logs/migrate.log" 2>&1 \
+  || { echo "The database changes didn't apply. See .codespace/logs/migrate.log"; exit 1; }
+
 start() {
   local dir="$1" name="$2"; shift 2
   (cd "$dir" || exit 1; nohup "$@" > "$LOCAL/logs/$name.log" 2>&1 < /dev/null & echo $! > "$LOCAL/pids/$name")

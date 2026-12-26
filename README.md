@@ -35,7 +35,7 @@ A codespace is a Linux computer on GitHub that you use from Safari. Free GitHub 
 
 8. When you're done, stop everything with `./scripts/dev-stop.sh`, then on github.com/codespaces open the **…** menu next to the codespace and pick **Stop codespace**, so it doesn't use your free hours. A codespace also stops by itself after 30 minutes without use.
 
-Next time, open the same codespace from github.com/codespaces and run `./scripts/dev-start.sh` again. The databases and settings are kept. After pulling new code, run `./scripts/dev-start.sh` again to rebuild. To start the data again from the sample data, run `./scripts/codespace-setup.sh`.
+Next time, open the same codespace from github.com/codespaces and run `./scripts/dev-start.sh` again. The databases and settings are kept. After pulling new code, run `./scripts/dev-start.sh` again: it applies any new database changes to both databases, keeping your data, and rebuilds. To start the data again from the sample data, run `./scripts/codespace-setup.sh`.
 
 To rebuild a codespace, for example one made before this setup changed: run `git pull`, then open the menu (three lines, top left), **View**, **Command Palette**, and pick **Codespaces: Full Rebuild Container**. When it opens again, run `./scripts/codespace-setup.sh` if `dev-start.sh` says to.
 
