@@ -13,7 +13,7 @@ import (
 func ValidateSetReorderSettingsRequest(c *gin.Context) {
 	req := dto.SetReorderSettingsRequest{}
 	if err := c.ShouldBindJSON(&req); err != nil {
-		abortValidation(c, "supplier_id is required; reorder_point and safety_stock must be 0 or more")
+		abortValidation(c, "reorder_point and safety_stock must be 0 or more")
 		return
 	}
 	req.SKU = c.Param("sku")

@@ -26,6 +26,7 @@ func NewLoyaltyRouter(svc *LoyaltyService) *gin.Engine {
 	read.GET("/categories", svc.GetCategories)
 	read.GET("/inventory", middleware.ValidateListStockRequest, svc.ListStock)
 	read.GET("/inventory/:sku", svc.GetStock)
+	read.GET("/stock-levels", svc.GetTillStockLevels)
 
 	r.POST("/api/v1/owner/login", middleware.ValidateOwnerLoginRequest, svc.OwnerLogin)
 	r.POST("/api/v1/owner/logout", svc.OwnerLogout)

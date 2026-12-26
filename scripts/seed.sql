@@ -128,4 +128,9 @@ WHERE t.customer_id IS NOT NULL
 INSERT INTO loyalty_ledger (customer_id, transaction_id, points_delta, reason)
 VALUES ('33333333-3333-4333-8333-333333333333', NULL, 500, 'milestone_bonus');
 
+-- opening stock so the till has something to sell: 50 kg of each weighed item, 40 of everything else
+INSERT INTO stock_movements (product_id, movement_type, quantity_delta, reason)
+SELECT id, 'counted', CASE WHEN unit_type = 'weight_grams' THEN 50000 ELSE 40 END, 'opening stock (sample data)'
+FROM products;
+
 COMMIT;

@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 
 import { formatNaira } from '../lib/money'
 import type { UnitType } from '../lib/receiving'
-import { formatGrams } from '../lib/weight'
+import { formatGrams, parseWeight } from '../lib/weight'
 import AddProductForm from './AddProductForm'
 import { ownerFetch } from './api'
 
@@ -78,16 +78,85 @@ function day(iso: string): string {
 
 const STATUS_LABEL = { ok: 'In stock', low: 'Low', out: 'Out' }
 
+/** LowLevelForm sets the level below which a product counts as low, with an optional supplier for reordering. */
+function LowLevelForm({ detail, onSaved }: { detail: StockDetail; onSaved: () => void }) {
+  const u = detail.product.unit_type
+  const current = detail.stock.reorder_point
+  const [level, setLevel] = useState(current === null ? '' : u === 'weight_grams' ? String(current / 1000) : String(current))
+  const [suppliers, setSuppliers] = useState<{ id: number; name: string }[]>([])
+  const [supplierID, setSupplierID] = useState('')
+  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null)
+  const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    ownerFetch<{ suppliers: { id: number; name: string }[] }>('/api/v1/suppliers')
+      .then((b) => {
+        setSuppliers(b.suppliers)
+        const match = b.suppliers.find((s) => s.name === detail.reorder_supplier)
+        if (match) setSupplierID(String(match.id))
+      })
+      .catch(() => setSuppliers([]))
+  }, [detail.reorder_supplier])
+
+  async function save(e: FormEvent) {
+    e.preventDefault()
+    const point = u === 'weight_grams' ? parseWeight(level, 'kg') : /^\d{1,7}$/.test(level.trim()) ? Number(level) : null
+    if (point === null) {
+      setMessage({ ok: false, text: u === 'weight_grams' ? 'Enter the level in kg, such as 20.' : 'Enter a whole number of items.' })
+      return
+    }
+    setBusy(true)
+    try {
+      await ownerFetch(`/api/v1/products/${encodeURIComponent(detail.product.sku)}/reorder`, {
+        method: 'PUT',
+        body: JSON.stringify({ reorder_point: point, ...(supplierID ? { supplier_id: Number(supplierID) } : {}) }),
+      })
+      setMessage({ ok: true, text: 'Saved.' })
+      onSaved()
+    } catch (err) {
+      setMessage({ ok: false, text: err instanceof Error ? err.message : 'Could not save.' })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <form className="card stack" onSubmit={save}>
+      <h3>Low stock level</h3>
+      <p className="hint">The product shows as low, and you get a low-stock alert, when stock falls below this.</p>
+      <div className="form-row">
+        <label>
+          Low below ({u === 'weight_grams' ? 'kg' : 'items'})
+          <input id="low-level" inputMode={u === 'weight_grams' ? 'decimal' : 'numeric'} value={level} onChange={(e) => setLevel(e.target.value)} required />
+        </label>
+        <label>
+          Reorder from (optional)
+          <select id="low-supplier" value={supplierID} onChange={(e) => setSupplierID(e.target.value)}>
+            <option value="">No supplier</option>
+            {suppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+          </select>
+        </label>
+      </div>
+      {message && <p className={message.ok ? 'done' : 'error'} role="status">{message.text}</p>}
+      <div className="actions">
+        <button type="submit" className="primary" disabled={busy}>Save low level</button>
+      </div>
+    </form>
+  )
+}
+
 /** ProductDetail shows one product's stock, prices, batches by expiry and its recent stock changes. */
 function ProductDetail({ sku, onBack }: { sku: string; onBack: () => void }) {
   const [d, setD] = useState<StockDetail | null>(null)
   const [error, setError] = useState('')
 
-  useEffect(() => {
+  const load = useCallback(() => {
     ownerFetch<StockDetail>(`/api/v1/stock/${encodeURIComponent(sku)}`)
       .then(setD)
       .catch((err) => setError(err instanceof Error ? err.message : 'Could not load the product.'))
   }, [sku])
+
+  useEffect(() => load(), [load])
 
   if (error) return <p className="error" role="alert">{error}</p>
   if (!d) return <p className="muted">Loading…</p>
@@ -108,11 +177,13 @@ function ProductDetail({ sku, onBack }: { sku: string; onBack: () => void }) {
         <div className="stat"><span className="stat-label">Stock value</span><strong>{formatNaira(s.stock_value_kobo)}</strong><span className="muted">at average cost</span></div>
         <div className="stat"><span className="stat-label">Sold, last 30 days</span><strong>{amount(u, s.sold_30d)}</strong></div>
         <div className="stat">
-          <span className="stat-label">Reorder at</span>
+          <span className="stat-label">Low below</span>
           <strong>{s.reorder_point === null ? 'Not set' : amount(u, s.reorder_point)}</strong>
           {d.reorder_supplier && <span className="muted">from {d.reorder_supplier}</span>}
         </div>
       </section>
+
+      <LowLevelForm key={`${s.reorder_point}-${d.reorder_supplier}`} detail={d} onSaved={load} />
 
       <section className="card">
         <h3>Prices</h3>
@@ -228,7 +299,7 @@ export default function ProductsView() {
       {list && (
         <section className="stats">
           <div className="stat"><span className="stat-label">Stock value</span><strong>{formatNaira(list.total_value_kobo)}</strong><span className="muted">{list.items.length} products shown</span></div>
-          <div className="stat"><span className="stat-label">Low</span><strong>{list.low}</strong><span className="muted">at or under reorder point</span></div>
+          <div className="stat"><span className="stat-label">Low</span><strong>{list.low}</strong><span className="muted">below their low level</span></div>
           <div className="stat"><span className="stat-label">Out of stock</span><strong>{list.out}</strong><span className="muted">none on hand</span></div>
         </section>
       )}

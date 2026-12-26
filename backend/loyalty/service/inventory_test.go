@@ -4,6 +4,8 @@ import (
 	"context"
 	"net/http"
 	"testing"
+
+	"provisions-loyalty/loyalty/model"
 )
 
 func newStockProduct(t *testing.T, startGrams int64) string {
@@ -45,14 +47,19 @@ func TestGetStock(t *testing.T) {
 		}
 	})
 
-	t.Run("selling past zero is saved and flagged", func(t *testing.T) {
-		sku := newStockProduct(t, 0)
+	t.Run("selling past zero is saved, and stock is corrected to zero with a reason", func(t *testing.T) {
+		sku := newStockProduct(t, 1000)
 		_, body := syncSales(t, newSale("", 675_000, line{SKU: sku, QuantityOrGrams: 1500, UnitPriceKobo: testWeightPrice}))
 		if r := result(t, body, 0); r["status"] != "created" {
 			t.Fatalf("sale = %v, want created", r)
 		}
-		if s := stockOf(t, sku); s["quantity_on_hand"] != float64(-1500) || s["is_negative"] != true {
-			t.Fatalf("stock = %v, want -1500 flagged", s)
+		if s := stockOf(t, sku); s["quantity_on_hand"] != float64(0) || s["is_negative"] != false {
+			t.Fatalf("stock = %v, want 0", s)
+		}
+		if n := countRows(t, `
+			SELECT COUNT(*) FROM stock_movements m JOIN products p ON p.id = m.product_id
+			WHERE p.sku = $1 AND m.movement_type = 'adjusted' AND m.quantity_delta = 500 AND m.reason = $2`, sku, model.NegativeStockReason); n != 1 {
+			t.Fatalf("corrections = %d, want one of +500 g", n)
 		}
 	})
 
@@ -82,23 +89,17 @@ func TestGetStock(t *testing.T) {
 func TestListStock(t *testing.T) {
 	requireDB(t)
 
-	t.Run("negative filter lists only oversold items", func(t *testing.T) {
+	t.Run("an oversold item is never listed below zero", func(t *testing.T) {
 		sku := newStockProduct(t, 0)
 		syncSales(t, newSale("", 675_000, line{SKU: sku, QuantityOrGrams: 1500, UnitPriceKobo: testWeightPrice}))
 		status, body := doJSON(t, http.MethodGet, "/api/v1/inventory?negative=true&limit=500", nil)
 		if status != http.StatusOK {
 			t.Fatalf("status = %d", status)
 		}
-		found := false
 		for _, item := range body["items"].([]any) {
-			i := item.(map[string]any)
-			if i["is_negative"] != true {
-				t.Fatalf("non-negative item listed: %v", i)
+			if item.(map[string]any)["sku"] == sku {
+				t.Fatalf("oversold %s is listed below zero", sku)
 			}
-			found = found || i["sku"] == sku
-		}
-		if !found {
-			t.Fatalf("oversold %s not listed", sku)
 		}
 	})
 }

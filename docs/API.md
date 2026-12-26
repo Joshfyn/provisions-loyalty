@@ -139,7 +139,7 @@ Owner key only:
 
 Owner key only. Quantities are grams for weighed items and items for the rest.
 
-- `PUT /api/v1/products/:sku/reorder` with `reorder_point`, `safety_stock`, `supplier_id` and an optional `pack_name` (the pack you order in, such as `carton 10kg`). Unknown supplier is `400 validation_error`, unknown pack `400 unknown_product`, unknown item `404`.
+- `PUT /api/v1/products/:sku/reorder` with `reorder_point` (the low level), `safety_stock`, an optional `supplier_id` and an optional `pack_name` (the pack you order in, such as `carton 10kg`). Unknown supplier is `400 validation_error`, unknown pack `400 unknown_product`, unknown item `404`. Without a supplier the low level and alert still work, but the item gets no reorder suggestion.
 - **Alert.** When stock first falls below the reorder point, from any movement (sale, waste, count, return), the database queues one `stock.low` event in the same transaction. There is no repeat until stock is back at or above the point, and then the next fall alerts again. Setting a point above current stock alerts at once. `low_since` shows an open alert. The engagement service sends it to `OWNER_WHATSAPP_NUMBER` (WhatsApp, then SMS), for example: "Low stock: Sample Chicken (FRZ-CHK-HLAP) is at 45 kg, below the reorder point of 50 kg. Suggested order: 1 x carton 10kg from Sample Supplier."
 - **Suggestions.** Each night (or `POST /api/v1/reorder-suggestions/build`), every item with settings gets: average daily sales over the last 28 days × the supplier's lead time + safety stock − stock on hand (below zero counts as none), rounded up to whole packs. Items that need nothing get no suggestion. Building again replaces the open suggestions. `GET /api/v1/reorder-suggestions` lists them with `sold_28d`, `lead_time_days`, `safety_stock`, `on_hand`, `quantity_needed` and `packs`.
 - `POST /api/v1/reorder-suggestions/:id/accept` makes a draft purchase order for the supplier, for `packs` of the pack, at the last cost paid for that item and pack. Accepting twice is `409 suggestion_not_open`.
@@ -210,11 +210,16 @@ Each synced sale takes its lines out of stock in the same database transaction. 
 - `GET /api/v1/inventory/:sku` returns `quantity_on_hand`, `is_negative`, `average_cost_kobo` and `stock_value_kobo`.
 - `GET /api/v1/inventory?negative=true&limit=100&offset=0` lists stock, optionally only items below zero.
 
+## Stock never goes below zero
+
+- The till refuses to add an item it knows is out of stock, or more than is left. It works this out from `GET /api/v1/stock-levels` (till or owner key: `levels` of `sku` and `quantity_on_hand`, never below zero) less its own sales that haven't synced yet, so it also works offline.
+- A synced sale is still never refused: the money was taken and the goods left. When it takes an item below zero, the server adds an `adjusted` stock change that brings it back to zero, with the reason "sold with none in stock; set to 0, please count it". It shows in the product's recent stock changes.
+
 ## Stock view for the owner
 
 Owner only.
 
-- `GET /api/v1/stock?q=...&filter=all|low|out|expiring` lists active products with `quantity_on_hand` (grams or items), `average_cost_kobo`, `stock_value_kobo`, `reorder_point`, `status` (`ok`, `low` at or under the reorder point, or `out` at zero or below), `next_expiry` (the soonest expiry date with stock left) and `sold_30d`. `q` matches the name, SKU or category. `low` shows low and out items; `expiring` shows items with stock expiring within 7 days. Out and low items come first. The response also has `total_value_kobo`, `low` and `out` for the items shown.
+- `GET /api/v1/stock?q=...&filter=all|low|out|expiring` lists active products with `quantity_on_hand` (grams or items), `average_cost_kobo`, `stock_value_kobo`, `reorder_point`, `status` (`ok`, `low` below the low level, or `out` at zero), `next_expiry` (the soonest expiry date with stock left) and `sold_30d`. `q` matches the name, SKU or category. `low` shows low and out items; `expiring` shows items with stock expiring within 7 days. Out and low items come first. The response also has `total_value_kobo`, `low` and `out` for the items shown.
 - `GET /api/v1/stock/:sku` returns the `product` (prices, PLU, barcodes, pack sizes), its `stock` as above, `reorder_supplier`, `batches` still on hand (counted earliest expiry first as sold) with their expiry dates, and its last 20 `recent_movements`.
 
 ## Suppliers and purchase orders

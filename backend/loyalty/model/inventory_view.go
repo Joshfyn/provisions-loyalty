@@ -135,7 +135,7 @@ func scanStockItem(scan func(...any) error) (StockItem, error) {
 	switch {
 	case it.QuantityOnHand <= 0:
 		it.Status = StockOut
-	case it.ReorderPoint != nil && it.QuantityOnHand <= *it.ReorderPoint:
+	case it.ReorderPoint != nil && it.QuantityOnHand < *it.ReorderPoint:
 		it.Status = StockLow
 	default:
 		it.Status = StockOK
@@ -151,10 +151,10 @@ func ListStock(ctx context.Context, db db.DBTX, text, filter string) ([]StockIte
 		    AND     (
 		                $2 = 'all'
 		                OR ($2 = 'out' AND on_hand <= 0)
-		                OR ($2 = 'low' AND (on_hand <= 0 OR on_hand <= reorder_point))
+		                OR ($2 = 'low' AND (on_hand <= 0 OR on_hand < reorder_point))
 		                OR ($2 = 'expiring' AND next_expiry <= (now() AT TIME ZONE 'Africa/Lagos')::date + $3::int)
 		            )
-		ORDER BY    CASE WHEN on_hand <= 0 THEN 0 WHEN on_hand <= reorder_point THEN 1 ELSE 2 END,
+		ORDER BY    CASE WHEN on_hand <= 0 THEN 0 WHEN on_hand < reorder_point THEN 1 ELSE 2 END,
 		            name`,
 		likeEscaper.Replace(text),
 		filter,

@@ -31,3 +31,28 @@ func (ts *TestSuiteData) TestGetStockList() {
 		ts.Equal(http.StatusNotFound, ts.doRequest(http.MethodGet, "/api/v1/stock/NO-SUCH-SKU", nil).Code)
 	})
 }
+
+func (ts *TestSuiteData) TestLowLevelWithoutSupplier() {
+	ts.Run("the owner sets a low level with no supplier, and the till sees what is in stock", func() {
+		sku := ts.newWeighedProduct()
+		ts.receiveBatch(ts.seedCost(sku, 1, 3_000_000), 1, 30)
+		ts.Require().Equal(http.StatusOK, ts.setReorder(sku, map[string]interface{}{"reorder_point": 15_000}).Code)
+
+		item := ts.decode(ts.doRequest(http.MethodGet, "/api/v1/stock?q="+sku, nil))["items"].([]interface{})[0].(map[string]interface{})
+		ts.Equal(15_000.0, item["reorder_point"])
+		ts.Equal("low", item["status"])
+
+		w := ts.doRequestWithKey(http.MethodGet, "/api/v1/stock-levels", nil, "X-DEVICE-KEY", testDeviceKey)
+		ts.Require().Equal(http.StatusOK, w.Code, w.Body.String())
+		found := false
+		for _, l := range ts.decode(w)["levels"].([]interface{}) {
+			level := l.(map[string]interface{})
+			ts.GreaterOrEqual(level["quantity_on_hand"].(float64), 0.0)
+			if level["sku"] == sku {
+				found = true
+				ts.Equal(10_000.0, level["quantity_on_hand"])
+			}
+		}
+		ts.True(found)
+	})
+}

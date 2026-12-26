@@ -259,4 +259,6 @@ npm run build
 
 `npm test` checks prices against `docs/fixtures/pricing.json` (the same cases the backend checks), weights and phone numbers, that sales survive closing the app, sync and its back-off, scanning and receipts. These tests need no server or database.
 
+The till won't sell what isn't in stock. New sample data starts with stock; to add sample stock to an older codespace, run `./scripts/sample-stock.sh` after `source .codespace/env.sh`.
+
 Manual smoke tests, to check the whole system by hand after starting it, are at https://claude.ai/artifact/RSS5WBBQSgZfYri9VVGXvW (private until you share it). To make a sample supplier order for the receiving checks, run `./scripts/sample-order.sh` after `source .codespace/env.sh`.

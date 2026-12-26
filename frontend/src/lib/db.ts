@@ -68,12 +68,19 @@ export interface UnknownBarcode {
   picked_sku?: string
 }
 
+/** StockSnapshot is how much of each item the server last said was in stock, by SKU. */
+export interface StockSnapshot {
+  levels: Record<string, number>
+  at: string
+}
+
 interface TillDB extends DBSchema {
   products: { key: string; value: Product }
   outbox: { key: string; value: Sale; indexes: { status: string } }
   settings: { key: string; value: Settings }
   meta: { key: string; value: SyncState }
   unknownBarcodes: { key: string; value: UnknownBarcode }
+  stock: { key: string; value: StockSnapshot }
 }
 
 export type TillDatabase = IDBPDatabase<TillDB>
@@ -82,7 +89,7 @@ const SETTINGS_KEY = 'till'
 
 /** openTillDB opens the till's on-device database. */
 export function openTillDB(name = DB_NAME): Promise<TillDatabase> {
-  return openDB<TillDB>(name, 3, {
+  return openDB<TillDB>(name, 4, {
     upgrade(db, oldVersion) {
       if (oldVersion < 1) {
         db.createObjectStore('products', { keyPath: 'sku' })
@@ -94,6 +101,9 @@ export function openTillDB(name = DB_NAME): Promise<TillDatabase> {
       }
       if (oldVersion < 3) {
         db.createObjectStore('unknownBarcodes', { keyPath: 'code' })
+      }
+      if (oldVersion < 4) {
+        db.createObjectStore('stock')
       }
     },
   })

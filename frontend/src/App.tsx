@@ -6,6 +6,7 @@ import SaleScreen from './components/SaleScreen'
 import SettingsScreen from './components/SettingsScreen'
 import SetupScreen from './components/SetupScreen'
 import { CatalogueError, refreshCatalogue } from './lib/catalogue'
+import { availableStock, refreshStock } from './lib/stock'
 import {
   countPending,
   getSettings,
@@ -41,6 +42,7 @@ export default function App() {
   const [rejected, setRejected] = useState<Sale[]>([])
   const [sync, setSync] = useState<SyncState>({ failures: 0 })
   const [view, setView] = useState<'sale' | 'rejected' | 'settings'>('sale')
+  const [available, setAvailable] = useState<Record<string, number> | null>(null)
   const online = useOnline()
 
   const refreshCounts = useCallback(async () => {
@@ -50,6 +52,11 @@ export default function App() {
     setPending(await countPending(db))
     setRejected(await listRejected(db))
     setSync(await getSyncState(db))
+    // after each sale and sync, take fresh stock levels when online and count this till's unsent sales off them
+    if (navigator.onLine) {
+      await refreshStock(db)
+    }
+    setAvailable(await availableStock(db))
   }, [db])
 
   const syncNow = useSync(hasKey ? db : null, online, refreshCounts)
@@ -84,6 +91,7 @@ export default function App() {
     const pull = () =>
       refreshCatalogue(db)
         .then(() => loadCatalogue(db))
+        .then(() => refreshCounts())
         .catch(async (err) => {
           if (err instanceof CatalogueError && err.status === 401) {
             await saveSyncState(db, { ...(await getSyncState(db)), needsPairing: true })
@@ -128,6 +136,7 @@ export default function App() {
         <SaleScreen
           db={db}
           products={products}
+          available={available}
           index={index}
           scaleLayout={scaleLayout}
           paper={paper}

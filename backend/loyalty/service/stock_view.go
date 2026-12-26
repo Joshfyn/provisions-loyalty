@@ -46,3 +46,13 @@ func (svc *LoyaltyService) GetStockDetail(c *gin.Context) {
 	}
 	c.JSON(http.StatusOK, detail)
 }
+
+// GetTillStockLevels gives the till what is in stock, so it can refuse to sell what isn't there.
+func (svc *LoyaltyService) GetTillStockLevels(c *gin.Context) {
+	levels, err := model.ListTillStockLevels(c.Request.Context(), svc.DB)
+	if err != nil {
+		svc.failInternal(c, "GetTillStockLevels failed to list", err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"levels": levels})
+}

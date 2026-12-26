@@ -10,10 +10,13 @@ import CameraScanner, { cameraScanSupported } from './CameraScanner'
 import CustomerPhone, { type Customer } from './CustomerPhone'
 import Receipt from './Receipt'
 import WeightDialog from './WeightDialog'
+import { stockProblem } from '../lib/stock'
 
 interface Props {
   db: TillDatabase
   products: Product[]
+  // available is what each item has left on this till, or null before stock has loaded
+  available: Record<string, number> | null
   index: CatalogueIndex
   scaleLayout: ScaleLayout | null
   paper: PaperWidth
@@ -31,7 +34,7 @@ const PAYMENTS: { value: PaymentMethod; label: string }[] = [
 ]
 
 /** SaleScreen rings up a sale from the products on the device and saves it to the outbox, online or not. */
-export default function SaleScreen({ db, products, index, scaleLayout, paper, storeName, receipt, onReceipt, onSaleFinished }: Props) {
+export default function SaleScreen({ db, products, available, index, scaleLayout, paper, storeName, receipt, onReceipt, onSaleFinished }: Props) {
   const [lines, setLines] = useState<CartLine[]>([])
   const [search, setSearch] = useState('')
   const [weighing, setWeighing] = useState<Product | null>(null)
@@ -49,6 +52,11 @@ export default function SaleScreen({ db, products, index, scaleLayout, paper, st
   }, [products, search])
 
   const addLine = useCallback((product: Product, quantityOrGrams: number) => {
+    const problem = stockProblem(product, quantityOrGrams, available, lines)
+    if (problem) {
+      setMessage({ kind: 'error', text: problem })
+      return
+    }
     setMessage(null)
     setLines((current) => {
       // another of the same unit item adds to its line; weighed items are separate lines
@@ -58,7 +66,7 @@ export default function SaleScreen({ db, products, index, scaleLayout, paper, st
       }
       return [...current, { sku: product.sku, name: product.name, unitType: product.unit_type, unitPriceKobo: product.unit_price_kobo, quantityOrGrams }]
     })
-  }, [])
+  }, [available, lines])
 
   const handleScan = useCallback(
     (code: string) => {
@@ -112,6 +120,12 @@ export default function SaleScreen({ db, products, index, scaleLayout, paper, st
       setPickFor(null)
     }
     if (product.unit_type === 'weight_grams') {
+      // don't ask for a weight when there is none left to sell
+      const problem = stockProblem(product, 1, available, lines)
+      if (problem) {
+        setMessage({ kind: 'error', text: problem })
+        return
+      }
       setWeighing(product)
     } else {
       addLine(product, 1)
@@ -169,15 +183,17 @@ export default function SaleScreen({ db, products, index, scaleLayout, paper, st
           <p className="muted">No products on this till yet. Connect to the network once to load them.</p>
         ) : (
           <div className="grid">
-            {shown.map((p) => (
-              <button key={p.sku} type="button" className="tile" onClick={() => tap(p)}>
-                <span className="tile-name">{p.name}</span>
-                <span className="tile-price">
-                  {formatNaira(p.unit_price_kobo)}
-                  {p.unit_type === 'weight_grams' ? ' / kg' : ''}
-                </span>
-              </button>
-            ))}
+            {shown.map((p) => {
+              const out = available !== null && p.sku in available && available[p.sku] <= 0
+              return (
+                <button key={p.sku} type="button" className={`tile${out ? ' out' : ''}`} onClick={() => tap(p)}>
+                  <span className="tile-name">{p.name}</span>
+                  <span className="tile-price">
+                    {out ? 'Out of stock' : `${formatNaira(p.unit_price_kobo)}${p.unit_type === 'weight_grams' ? ' / kg' : ''}`}
+                  </span>
+                </button>
+              )
+            })}
           </div>
         )}
       </section>

@@ -23,7 +23,7 @@ type ReorderSettings struct {
 	SKU          string     `json:"sku"`
 	ReorderPoint int64      `json:"reorder_point"`
 	SafetyStock  int64      `json:"safety_stock"`
-	SupplierID   int64      `json:"supplier_id"`
+	SupplierID   *int64     `json:"supplier_id"`
 	PackName     *string    `json:"pack_name"`
 	LowSince     *time.Time `json:"low_since"`
 }

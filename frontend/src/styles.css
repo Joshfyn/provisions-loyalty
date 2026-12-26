@@ -547,3 +547,13 @@ select {
     font-size: 8.8pt;
   }
 }
+
+.tile.out {
+  opacity: 0.55;
+  border-style: dashed;
+}
+
+.tile.out .tile-price {
+  color: var(--red);
+  font-weight: 600;
+}

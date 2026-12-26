@@ -62,7 +62,11 @@ func (s *StockLevel) GetStockLevels(ctx context.Context, db db.DBTX, onlyNegativ
 	return levels, rows.Err()
 }
 
-// CreateSaleMovements takes each line of a saved sale out of stock.
+// NegativeStockReason explains the correction made when a sale takes stock below zero.
+const NegativeStockReason = "sold with none in stock; set to 0, please count it"
+
+// CreateSaleMovements takes each line of a saved sale out of stock. A sale is never refused, so when it takes
+// an item below zero, a correction brings it back to zero: the goods left the shop, so the count was wrong.
 func CreateSaleMovements(ctx context.Context, db db.DBTX, transactionID uuid.UUID) error {
 	_, err := db.Exec(ctx, `
 		INSERT INTO stock_movements (product_id, movement_type, quantity_delta, transaction_id, unit_cost_kobo)
@@ -70,5 +74,48 @@ func CreateSaleMovements(ctx context.Context, db db.DBTX, transactionID uuid.UUI
 		FROM transaction_items ti
 		LEFT JOIN product_costs pc ON pc.product_id = ti.product_id
 		WHERE ti.transaction_id = $1`, transactionID)
+	if err != nil {
+		return err
+	}
+	_, err = db.Exec(ctx, `
+		INSERT INTO stock_movements (product_id, movement_type, quantity_delta, reason)
+		SELECT      s.product_id, 'adjusted', -s.quantity, $2
+		FROM        stock_levels s
+		WHERE       s.quantity      < 0
+		    AND     s.product_id    IN (SELECT product_id FROM transaction_items WHERE transaction_id = $1)`,
+		transactionID,
+		NegativeStockReason,
+	)
 	return err
+}
+
+// TillStockLevel is how much of an item is in stock, for the till to stop selling what isn't there.
+type TillStockLevel struct {
+	SKU            string `json:"sku"`
+	QuantityOnHand int64  `json:"quantity_on_hand"`
+}
+
+// ListTillStockLevels returns stock on hand for every active product, never below zero.
+func ListTillStockLevels(ctx context.Context, db db.DBTX) ([]TillStockLevel, error) {
+	rows, err := db.Query(ctx, `
+		SELECT      p.sku, GREATEST(COALESCE(s.quantity, 0), 0)
+		FROM        products p
+		LEFT JOIN   stock_levels s
+		    ON      s.product_id    = p.id
+		WHERE       p.is_active
+		ORDER BY    p.sku`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	levels := []TillStockLevel{}
+	for rows.Next() {
+		var l TillStockLevel
+		if err := rows.Scan(&l.SKU, &l.QuantityOnHand); err != nil {
+			return nil, err
+		}
+		levels = append(levels, l)
+	}
+	return levels, rows.Err()
 }
