@@ -6,6 +6,8 @@ import { VitePWA } from 'vite-plugin-pwa'
 // The till talks to the loyalty service on the same origin, so no CORS is needed.
 const api = process.env.LOYALTY_API_URL ?? 'http://localhost:8080'
 const proxy = { '/api': api, '/health': api }
+// GitHub Codespaces serves forwarded ports on *.app.github.dev
+const allowedHosts = ['.app.github.dev']
 
 export default defineConfig({
   plugins: [
@@ -34,7 +36,7 @@ export default defineConfig({
       },
     }),
   ],
-  server: { proxy },
-  preview: { proxy },
+  server: { proxy, allowedHosts },
+  preview: { proxy, allowedHosts },
   test: { environment: 'node' },
 })

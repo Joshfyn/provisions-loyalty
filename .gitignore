@@ -2,3 +2,6 @@
 
 # mockery output, made by make generate
 mocks/
+
+# local settings and keys made by scripts/codespace-setup.sh
+.codespace/

@@ -6,6 +6,39 @@
 - PostgreSQL 16 with `psql`
 - Node 22 with `npm`, for the cashier app and owner dashboard
 
+## Run on an iPad with GitHub Codespaces
+
+A codespace is a Linux computer on GitHub that you use from Safari. Free GitHub accounts get about 60 hours a month on the smallest machine.
+
+1. On github.com, open this repository and pick the branch to run, for example `claude/backlog-build`.
+2. Tap **Code**, then the **Codespaces** tab, then **Create codespace on** that branch.
+3. Wait for setup to finish (about 5 to 10 minutes the first time). It installs PostgreSQL 16, Go and Node, builds both databases with sample data, makes a till key and an owner password, and installs the app's packages. The terminal says "Setup finished" when it is done.
+4. In the terminal, start everything:
+
+   ```bash
+   ./scripts/dev-start.sh
+   ```
+
+   It prints three addresses, the till key and the owner password. If there is no terminal, open the menu (three lines, top left), then **Terminal**, then **New Terminal**.
+5. Open each address in its own Safari tab. They are private: Safari must be signed in to GitHub.
+   - **Cashier app:** paste the till key once. Products load, and you can sell, weigh and print.
+   - **Owner dashboard:** log in with the owner password.
+   - **Message simulator:** receipts and replies show here instead of WhatsApp (see "Test messages without Meta").
+6. To test offline, open the cashier app once, then turn on Airplane Mode on the iPad and keep selling. Turn it off, and the waiting sales sync within a minute.
+7. Run the tests in the terminal:
+
+   ```bash
+   source .codespace/env.sh
+   (cd backend && make vet && make test)
+   (cd frontend && npm test)
+   ```
+
+8. When you're done, stop everything with `./scripts/dev-stop.sh`, then on github.com/codespaces open the **…** menu next to the codespace and pick **Stop codespace**, so it doesn't use your free hours. A codespace also stops by itself after 30 minutes without use.
+
+Next time, open the same codespace from github.com/codespaces and run `./scripts/dev-start.sh` again. The databases and settings are kept. After pulling new code, run `./scripts/dev-start.sh` again to rebuild. To start the data again from the sample data, run `./scripts/codespace-setup.sh`.
+
+The till key and owner password live in `.codespace/`, which is never committed. To see them again: `cat .codespace/till-key .codespace/owner-password`.
+
 ## 1. Create the databases
 
 ```bash
