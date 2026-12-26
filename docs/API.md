@@ -222,6 +222,15 @@ Owner only.
 - `GET /api/v1/stock?q=...&filter=all|low|out|expiring` lists active products with `quantity_on_hand` (grams or items), `average_cost_kobo`, `stock_value_kobo`, `reorder_point`, `status` (`ok`, `low` below the low level, or `out` at zero), `next_expiry` (the soonest expiry date with stock left) and `sold_30d`. `q` matches the name, SKU or category. `low` shows low and out items; `expiring` shows items with stock expiring within 7 days. Out and low items come first. The response also has `total_value_kobo`, `low` and `out` for the items shown.
 - `GET /api/v1/stock/:sku` returns the `product` (prices, PLU, barcodes, pack sizes), its `stock` as above, `reorder_supplier`, `batches` still on hand (counted earliest expiry first as sold) with their expiry dates, and its last 20 `recent_movements`.
 
+## Sale prices
+
+Owner only. A sale price takes a percent or an amount off one product for a set time.
+
+- `POST /api/v1/products/:sku/promotions` with `kind` (`percent` or `amount`), `value`, `starts_at` and `ends_at` (RFC 3339 times). `value` is 1 to 90 for a percent, or kobo off per item (per kilogram for weighed products). The sale price is the normal price minus the percent, with the discount rounded half up to the kobo, or minus the amount. An amount as big as the price is `400 promo_too_big`, a sale already over is `400 promo_in_past`, and one that overlaps another sale price for the product is `409 promo_overlap`. The response is the product, with `201`.
+- `POST /api/v1/products/:sku/promotions/:id/cancel` ends a sale price now.
+- Products (owner and till) carry `promotions`: current and upcoming sale prices that weren't ended. Adding or ending one marks the product changed, so tills pick it up at their next sync and charge the sale price on those days, even offline.
+- When a sale syncs, the catalogue price it is checked against is the sale price running at `occurred_at`, so a sale at the sale price isn't flagged.
+
 ## Batches and expiry
 
 Owner only. Quantities are grams for weighed products and items for the rest.

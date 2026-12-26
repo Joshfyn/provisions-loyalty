@@ -234,6 +234,12 @@ input {
   font-variant-numeric: tabular-nums;
 }
 
+.tile-promo {
+  color: var(--green, #1a7f37);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
 .cart {
   display: flex;
   flex-direction: column;

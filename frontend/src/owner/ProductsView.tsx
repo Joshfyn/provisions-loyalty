@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 
 import { formatNaira } from '../lib/money'
+import type { Promotion } from '../lib/pricing'
 import { parseNaira, type UnitType } from '../lib/receiving'
 import { formatGrams, parseWeight } from '../lib/weight'
 import AddProductForm from './AddProductForm'
+import SalePrices from './SalePrices'
 import { ownerFetch } from './api'
 
 type Filter = 'all' | 'low' | 'out' | 'expiring'
@@ -42,6 +44,7 @@ interface StockDetail {
     plu: string | null
     barcodes: { gtin: string; pack_name: string | null }[]
     pack_sizes: { name: string; quantity_or_grams: number }[]
+    promotions: Promotion[]
   }
   stock: StockItem
   reorder_supplier: string | null
@@ -549,6 +552,8 @@ function ProductDetail({ sku, onBack }: { sku: string; onBack: () => void }) {
           )}
         </ul>
       </section>
+
+      <SalePrices sku={d.product.sku} unitType={u} priceKobo={s.unit_price_kobo} promotions={d.product.promotions ?? []} onChanged={load} />
 
       <section className="card">
         <h3>Batches on hand</h3>

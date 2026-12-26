@@ -47,6 +47,7 @@ const (
 	ReqBodyListOrders             = "list_orders"
 	ReqBodyCorrectBatch           = "correct_batch"
 	ReqBodyAddBatch               = "add_batch"
+	ReqBodyCreatePromotion        = "create_promotion"
 )
 
 const MaxSyncBodyBytes = 5 << 20

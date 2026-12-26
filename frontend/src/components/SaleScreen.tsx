@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent }
 import { queueConsent, recordUnknownBarcode, type PaperWidth, type PaymentMethod, type Product, type TillDatabase } from '../lib/db'
 import type { ReceiptInput } from '../lib/receipt'
 import { formatNaira } from '../lib/money'
+import { priceAt, promoLabel } from '../lib/pricing'
 import { cartTotal, finishSale, lineTotal, SaleError, type CartLine } from '../lib/sales'
 import { resolveScan, ScanBuffer, type CatalogueIndex, type ScaleLayout } from '../lib/scan'
 import { formatGrams } from '../lib/weight'
@@ -45,6 +46,13 @@ export default function SaleScreen({ db, products, available, index, scaleLayout
   const [saving, setSaving] = useState(false)
   const [pickFor, setPickFor] = useState<string | null>(null)
   const [camera, setCamera] = useState(false)
+  // now ticks each minute so tiles show a sale price as it starts and ends
+  const [now, setNow] = useState(() => new Date())
+
+  useEffect(() => {
+    const t = setInterval(() => setNow(new Date()), 60_000)
+    return () => clearInterval(t)
+  }, [])
   const searchBox = useRef<HTMLInputElement>(null)
 
   const shown = useMemo(() => {
@@ -65,7 +73,7 @@ export default function SaleScreen({ db, products, available, index, scaleLayout
       if (i >= 0) {
         return current.map((l, j) => (j === i ? { ...l, quantityOrGrams: l.quantityOrGrams + quantityOrGrams } : l))
       }
-      return [...current, { sku: product.sku, name: product.name, unitType: product.unit_type, unitPriceKobo: product.unit_price_kobo, quantityOrGrams }]
+      return [...current, { sku: product.sku, name: product.name, unitType: product.unit_type, unitPriceKobo: priceAt(product, new Date()).priceKobo, quantityOrGrams }]
     })
   }, [available, lines])
 
@@ -190,12 +198,14 @@ export default function SaleScreen({ db, products, available, index, scaleLayout
           <div className="grid">
             {shown.map((p) => {
               const out = available !== null && p.sku in available && available[p.sku] <= 0
+              const { priceKobo, promo } = priceAt(p, now)
               return (
                 <button key={p.sku} type="button" className={`tile${out ? ' out' : ''}`} onClick={() => tap(p)}>
                   <span className="tile-name">{p.name}</span>
                   <span className="tile-price">
-                    {out ? 'Out of stock' : `${formatNaira(p.unit_price_kobo)}${p.unit_type === 'weight_grams' ? ' / kg' : ''}`}
+                    {out ? 'Out of stock' : `${formatNaira(priceKobo)}${p.unit_type === 'weight_grams' ? ' / kg' : ''}`}
                   </span>
+                  {!out && promo && <span className="tile-promo">{promoLabel(promo)}</span>}
                 </button>
               )
             })}

@@ -1,6 +1,6 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb'
 
-import type { UnitType } from './pricing'
+import type { Promotion, UnitType } from './pricing'
 import type { ScaleLayout } from './scan'
 
 export const DB_NAME = 'provisions-till'
@@ -15,6 +15,7 @@ export interface Product {
   unit_price_kobo: number
   is_active: boolean
   updated_at: string
+  promotions?: Promotion[]
 }
 
 /** SaleItem is one line as the server's sync API takes it. */

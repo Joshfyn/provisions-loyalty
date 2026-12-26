@@ -3,6 +3,7 @@ package model
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"provisions-loyalty/lib/db"
@@ -43,6 +44,8 @@ type Product struct {
 	UpdatedAt     time.Time        `json:"updated_at"`
 	Barcodes      []Barcode        `json:"barcodes"`
 	PackSizes     []PackSize       `json:"pack_sizes"`
+	// Promotions are current and upcoming sale prices, so a till can apply them offline at the right time.
+	Promotions []Promotion `json:"promotions"`
 }
 
 const productColumns = `p.id, p.sku, p.name, p.category_id, c.name, p.unit_type, p.unit_price_kobo, p.plu, p.is_active, p.updated_at`
@@ -136,6 +139,11 @@ func (p *Product) GetProductsUpdatedSince(ctx context.Context, db db.DBTX, since
 }
 
 func (p *Product) loadChildren(ctx context.Context, db db.DBTX) error {
+	promos, err := loadPromotions(ctx, db, p.ID)
+	if err != nil {
+		return err
+	}
+	p.Promotions = promos
 	p.PackSizes = []PackSize{}
 	rows, err := db.Query(ctx, "SELECT id, name, quantity_or_grams FROM pack_sizes WHERE product_id = $1 ORDER BY quantity_or_grams, name", p.ID)
 	if err != nil {
@@ -233,12 +241,29 @@ func (p *Product) ReplaceBarcodes(ctx context.Context, db db.DBTX, barcodes []Ba
 	return err
 }
 
-// CataloguePricesAt returns each product's catalogue price at the given time.
+// CataloguePricesAt returns each product's catalogue price at the given time, with any sale price then running applied.
 func CataloguePricesAt(ctx context.Context, db db.DBTX, productIDs []int64, at time.Time) (map[int64]int64, error) {
 	rows, err := db.Query(ctx, `
-		SELECT product_id, unit_price_kobo
-		FROM product_prices
-		WHERE product_id = ANY($1) AND starts_at <= $2 AND (ends_at IS NULL OR ends_at > $2)`, productIDs, at)
+		SELECT      pp.product_id,
+		            CASE WHEN pr.id IS NULL THEN pp.unit_price_kobo ELSE `+fmt.Sprintf(promoPriceSQL, "pp.unit_price_kobo")+` END
+		FROM        product_prices pp
+		LEFT JOIN   LATERAL (
+		                SELECT      id, kind, value
+		                FROM        product_promotions
+		                WHERE       product_id  = pp.product_id
+		                    AND     starts_at   <= $2
+		                    AND     ends_at     > $2
+		                    AND     (cancelled_at IS NULL OR cancelled_at > $2)
+		                ORDER BY    id DESC
+		                LIMIT       1
+		            ) pr
+		    ON      TRUE
+		WHERE       pp.product_id   = ANY($1)
+		    AND     pp.starts_at    <= $2
+		    AND     (pp.ends_at IS NULL OR pp.ends_at > $2)`,
+		productIDs,
+		at,
+	)
 	if err != nil {
 		return nil, err
 	}
