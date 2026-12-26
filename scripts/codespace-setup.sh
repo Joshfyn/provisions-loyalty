@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Sets up a new GitHub codespace: PostgreSQL 16, both databases, local settings, a till key and the app's packages.
+# Sets up a new GitHub codespace without sudo: its own PostgreSQL, both databases, local settings, a till key and the app's packages.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -7,21 +7,10 @@ LOCAL="$ROOT/.codespace"
 mkdir -p "$LOCAL"
 chmod 700 "$LOCAL"
 
-if ! command -v /usr/lib/postgresql/16/bin/postgres >/dev/null; then
-  echo "Installing PostgreSQL 16"
-  sudo apt-get update -qq
-  sudo apt-get install -y -qq curl ca-certificates gnupg lsb-release >/dev/null
-  sudo install -d /usr/share/postgresql-common/pgdg
-  sudo curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
-  echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" \
-    | sudo tee /etc/apt/sources.list.d/pgdg.list >/dev/null
-  sudo apt-get update -qq
-  sudo apt-get install -y -qq postgresql-16 >/dev/null
-fi
-sudo service postgresql start
+"$ROOT/scripts/pg-start.sh"
 
 echo "Creating the databases"
-sudo -u postgres psql -v ON_ERROR_STOP=1 -q <<'SQL'
+psql -h localhost -p 5432 -U postgres -v ON_ERROR_STOP=1 -q <<'SQL'
 SELECT 'CREATE ROLE loyalty LOGIN PASSWORD ''loyalty_dev_password'''
 WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'loyalty') \gexec
 SELECT 'CREATE DATABASE loyalty OWNER loyalty'

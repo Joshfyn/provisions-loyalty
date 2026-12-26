@@ -12,7 +12,7 @@ A codespace is a Linux computer on GitHub that you use from Safari. Free GitHub 
 
 1. On github.com, open this repository and pick the branch to run, for example `claude/backlog-build`.
 2. Tap **Code**, then the **Codespaces** tab, then **Create codespace on** that branch.
-3. Wait for setup to finish (about 5 to 10 minutes the first time). It installs PostgreSQL 16, Go and Node, builds both databases with sample data, makes a till key and an owner password, and installs the app's packages. The terminal says "Setup finished" when it is done.
+3. Wait for setup to finish (about 5 to 10 minutes the first time). It installs PostgreSQL 16, Go and Node, builds both databases with sample data, makes a till key and an owner password, and installs the app's packages. The terminal says "Setup finished" when it is done. Nothing in it needs a password: if anything asks for a `sudo` password, press Ctrl+C and rebuild the codespace (see the end of this section).
 4. In the terminal, start everything:
 
    ```bash
@@ -37,7 +37,9 @@ A codespace is a Linux computer on GitHub that you use from Safari. Free GitHub 
 
 Next time, open the same codespace from github.com/codespaces and run `./scripts/dev-start.sh` again. The databases and settings are kept. After pulling new code, run `./scripts/dev-start.sh` again to rebuild. To start the data again from the sample data, run `./scripts/codespace-setup.sh`.
 
-The till key and owner password live in `.codespace/`, which is never committed. To see them again: `cat .codespace/till-key .codespace/owner-password`.
+To rebuild a codespace, for example one made before this setup changed: run `git pull`, then open the menu (three lines, top left), **View**, **Command Palette**, and pick **Codespaces: Full Rebuild Container**. When it opens again, run `./scripts/codespace-setup.sh` if `dev-start.sh` says to.
+
+The till key, owner password and the codespace's database live in `.codespace/`, which is never committed. To see them again: `cat .codespace/till-key .codespace/owner-password`.
 
 ## 1. Create the databases
 

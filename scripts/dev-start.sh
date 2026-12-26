@@ -10,7 +10,7 @@ source "$LOCAL/env.sh"
 mkdir -p "$LOCAL/bin" "$LOCAL/logs" "$LOCAL/pids"
 
 "$ROOT/scripts/dev-stop.sh" >/dev/null 2>&1 || true
-pg_isready -q -h localhost || sudo service postgresql start
+"$ROOT/scripts/pg-start.sh"
 
 start() {
   local dir="$1" name="$2"; shift 2

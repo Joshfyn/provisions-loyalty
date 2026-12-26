@@ -1,0 +1,6 @@
+{
+  "id": "postgres",
+  "version": "1.0.0",
+  "name": "PostgreSQL 16",
+  "description": "Installs PostgreSQL 16 while the codespace is built, so setup never needs sudo."
+}

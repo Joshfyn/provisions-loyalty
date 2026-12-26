@@ -2,18 +2,39 @@
   "name": "Provisions Loyalty",
   "image": "mcr.microsoft.com/devcontainers/base:bookworm",
   "features": {
-    "ghcr.io/devcontainers/features/go:1": { "version": "1.25" },
-    "ghcr.io/devcontainers/features/node:1": { "version": "22" }
+    "ghcr.io/devcontainers/features/go:1": {
+      "version": "1.25"
+    },
+    "ghcr.io/devcontainers/features/node:1": {
+      "version": "22"
+    },
+    "./postgres": {}
   },
   "postCreateCommand": "bash scripts/codespace-setup.sh",
-  "postStartCommand": "sudo service postgresql start",
-  "forwardPorts": [4173, 8081],
+  "postStartCommand": "bash scripts/pg-start.sh",
+  "forwardPorts": [
+    4173,
+    8081
+  ],
   "portsAttributes": {
-    "4173": { "label": "Cashier app and owner dashboard", "onAutoForward": "notify" },
-    "8081": { "label": "Message simulator", "onAutoForward": "notify" },
-    "8080": { "label": "Loyalty API", "onAutoForward": "silent" }
+    "4173": {
+      "label": "Cashier app and owner dashboard",
+      "onAutoForward": "notify"
+    },
+    "8081": {
+      "label": "Message simulator",
+      "onAutoForward": "notify"
+    },
+    "8080": {
+      "label": "Loyalty API",
+      "onAutoForward": "silent"
+    }
   },
   "customizations": {
-    "vscode": { "extensions": ["golang.go"] }
+    "vscode": {
+      "extensions": [
+        "golang.go"
+      ]
+    }
   }
 }
