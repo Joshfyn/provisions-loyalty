@@ -5,11 +5,12 @@ import { ownerFetch, OwnerAPIError, type Dashboard } from './api'
 import DashboardView from './DashboardView'
 import DeliveriesView from './DeliveriesView'
 import LoginForm from './LoginForm'
+import OrdersView from './OrdersView'
 import './owner.css'
 import ProductsView from './ProductsView'
 import StaffView from './StaffView'
 
-type Tab = 'dashboard' | 'deliveries' | 'products' | 'staff'
+type Tab = 'dashboard' | 'orders' | 'deliveries' | 'products' | 'staff'
 
 /** OwnerApp is the owner's login, dashboard and admin pages, on its own page at /owner. */
 export default function OwnerApp() {
@@ -62,15 +63,16 @@ export default function OwnerApp() {
       {state === 'error' && <p className="error owner-pad" role="alert">{error}</p>}
       {state === 'ready' && (
         <nav className="tabs" aria-label="Owner pages">
-          {(['dashboard', 'deliveries', 'products', 'staff'] as Tab[]).map((t) => (
+          {(['dashboard', 'orders', 'deliveries', 'products', 'staff'] as Tab[]).map((t) => (
             <button key={t} type="button" className={tab === t ? 'active' : ''} aria-current={tab === t ? 'page' : undefined} onClick={() => setTab(t)}>
-              {t === 'dashboard' ? 'Dashboard' : t === 'deliveries' ? `Deliveries${toCheck ? ` (${toCheck})` : ''}` : t === 'products' ? 'Products' : 'Staff'}
+              {t === 'dashboard' ? 'Dashboard' : t === 'orders' ? 'Orders' : t === 'deliveries' ? `Deliveries${toCheck ? ` (${toCheck})` : ''}` : t === 'products' ? 'Products' : 'Staff'}
             </button>
           ))}
           <a className="button-link" href="/receive">Receive a delivery</a>
         </nav>
       )}
       {state === 'ready' && tab === 'dashboard' && data && <DashboardView data={data} onReload={load} />}
+      {state === 'ready' && tab === 'orders' && <OrdersView />}
       {state === 'ready' && tab === 'deliveries' && <DeliveriesView onChanged={() => void countToCheck()} />}
       {state === 'ready' && tab === 'products' && <ProductsView />}
       {state === 'ready' && tab === 'staff' && <StaffView />}

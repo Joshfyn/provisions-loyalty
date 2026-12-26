@@ -229,3 +229,15 @@ func (svc *LoyaltyService) finishOrderChange(c *gin.Context, name string, id uui
 	}
 	svc.respondPurchaseOrder(c, http.StatusOK, id)
 }
+
+// ListPurchaseOrders lists supplier orders: drafts, open ones waiting for delivery, or done.
+func (svc *LoyaltyService) ListPurchaseOrders(c *gin.Context) {
+	req := c.MustGet(middleware.ReqBodyListOrders).(dto.ListOrdersRequest)
+
+	orders, err := model.ListOrders(c.Request.Context(), svc.DB, req.Status)
+	if err != nil {
+		svc.failInternal(c, "ListPurchaseOrders failed to list", err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"orders": orders})
+}

@@ -1,0 +1,428 @@
+import { useCallback, useEffect, useMemo, useState } from 'react'
+
+import { formatNaira } from '../lib/money'
+import { countsInGrams, describeCount, parseCount, parseNaira, type UnitType } from '../lib/receiving'
+import ProductSearch from '../receive/ProductSearch'
+import type { FoundProduct } from '../receive/types'
+import { ownerFetch } from './api'
+
+type Group = 'draft' | 'open' | 'done'
+
+interface OrderSummary {
+  id: string
+  supplier: string
+  reference: string | null
+  status: string
+  created_at: string
+  ordered_at: string | null
+  line_count: number
+  total_cost_kobo: number
+}
+
+interface OrderLine {
+  id: number
+  sku: string
+  name: string
+  unit_type: UnitType
+  pack_name: string | null
+  quantity_ordered: number
+  quantity_received: number
+  unit_cost_kobo: number | null
+}
+
+interface Order {
+  id: string
+  supplier_id: number
+  supplier: string
+  reference: string | null
+  status: string
+  created_at: string
+  lines: OrderLine[]
+}
+
+interface Supplier {
+  id: number
+  name: string
+}
+
+/** Row is one line of the order being written. Quantity is packs, items, or kg for a weighed item bought loose. */
+interface Row {
+  sku: string
+  name: string
+  unitType: UnitType
+  packs: string[]
+  packName: string | null
+  quantity: string
+  cost: string
+}
+
+const GROUPS: { key: Group; label: string }[] = [
+  { key: 'open', label: 'Waiting for delivery' },
+  { key: 'draft', label: 'Drafts' },
+  { key: 'done', label: 'Received' },
+]
+
+const STATUS: Record<string, string> = { draft: 'Draft', ordered: 'Sent', part_received: 'Part received', received: 'Received' }
+
+function day(iso: string): string {
+  return new Date(iso).toLocaleDateString('en-NG', { day: 'numeric', month: 'short', year: 'numeric' })
+}
+
+function costLabel(unitType: UnitType, packName: string | null): string {
+  if (packName) return `Cost per ${packName} (₦)`
+  return unitType === 'weight_grams' ? 'Cost per kg (₦)' : 'Cost per item (₦)'
+}
+
+/** lineCost is what a line costs: a loose weighed line counts grams at a cost per kg, like the server. */
+function lineCost(unitType: UnitType, packName: string | null, quantity: number, costKobo: number): number {
+  return countsInGrams(unitType, packName) ? Math.floor((quantity * costKobo + 500) / 1000) : quantity * costKobo
+}
+
+/** OrderForm writes a new order, or changes a draft, and saves it as a draft or sends it to the supplier. */
+function OrderForm({ draft, onDone, onCancel }: { draft?: Order; onDone: (id: string) => void; onCancel: () => void }) {
+  const [suppliers, setSuppliers] = useState<Supplier[]>([])
+  const [supplierID, setSupplierID] = useState(draft ? String(draft.supplier_id) : '')
+  const [newSupplier, setNewSupplier] = useState<{ name: string; phone: string } | null>(null)
+  const [reference, setReference] = useState(draft?.reference ?? '')
+  const [rows, setRows] = useState<Row[]>(
+    () =>
+      draft?.lines.map((l) => ({
+        sku: l.sku,
+        name: l.name,
+        unitType: l.unit_type,
+        packs: l.pack_name ? [l.pack_name] : [],
+        packName: l.pack_name,
+        quantity: countsInGrams(l.unit_type, l.pack_name) ? String(l.quantity_ordered / 1000) : String(l.quantity_ordered),
+        cost: l.unit_cost_kobo === null ? '' : String(l.unit_cost_kobo / 100),
+      })) ?? [],
+  )
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  const loadSuppliers = useCallback(async () => {
+    const body = await ownerFetch<{ suppliers: Supplier[] }>('/api/v1/suppliers')
+    setSuppliers(body.suppliers)
+    return body.suppliers
+  }, [])
+
+  useEffect(() => {
+    void loadSuppliers().catch(() => setSuppliers([]))
+  }, [loadSuppliers])
+
+  function add(p: FoundProduct) {
+    if (rows.some((r) => r.sku === p.sku)) {
+      setError(`${p.name} is already on this order.`)
+      return
+    }
+    setError('')
+    const packs = p.pack_sizes.map((s) => s.name)
+    setRows((r) => [...r, { sku: p.sku, name: p.name, unitType: p.unit_type, packs, packName: packs[0] ?? null, quantity: '', cost: '' }])
+  }
+
+  function update(i: number, patch: Partial<Row>) {
+    setRows((r) => r.map((x, j) => (j === i ? { ...x, ...patch } : x)))
+  }
+
+  const parsed = rows.map((r) => {
+    const quantity = parseCount(r.quantity, r.unitType, r.packName)
+    const cost = parseNaira(r.cost)
+    return { row: r, quantity, cost, total: quantity !== null && cost !== null ? lineCost(r.unitType, r.packName, quantity, cost) : null }
+  })
+  const total = parsed.reduce((sum, p) => sum + (p.total ?? 0), 0)
+
+  async function addSupplier() {
+    if (!newSupplier?.name.trim()) {
+      setError('Give the supplier a name.')
+      return
+    }
+    try {
+      const created = await ownerFetch<Supplier>('/api/v1/suppliers', {
+        method: 'POST',
+        body: JSON.stringify({ name: newSupplier.name.trim(), ...(newSupplier.phone.trim() ? { phone_number: newSupplier.phone.trim() } : {}) }),
+      })
+      await loadSuppliers()
+      setSupplierID(String(created.id))
+      setNewSupplier(null)
+      setError('')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not add the supplier.')
+    }
+  }
+
+  async function save(send: boolean) {
+    setError('')
+    if (!supplierID) {
+      setError('Pick the supplier this order goes to.')
+      return
+    }
+    if (parsed.length === 0) {
+      setError('Add at least one item.')
+      return
+    }
+    const bad = parsed.find((p) => p.quantity === null || p.cost === null)
+    if (bad) {
+      setError(`Check the quantity and cost for ${bad.row.name}.`)
+      return
+    }
+    const lines = parsed.map((p) => ({
+      sku: p.row.sku,
+      quantity_ordered: p.quantity,
+      unit_cost_kobo: p.cost,
+      ...(p.row.packName ? { pack_name: p.row.packName } : {}),
+    }))
+    setBusy(true)
+    try {
+      let id = draft?.id
+      if (id) {
+        await ownerFetch(`/api/v1/purchase-orders/${id}/lines`, { method: 'PUT', body: JSON.stringify({ lines }) })
+      } else {
+        const created = await ownerFetch<Order>('/api/v1/purchase-orders', {
+          method: 'POST',
+          body: JSON.stringify({ supplier_id: Number(supplierID), ...(reference.trim() ? { reference: reference.trim() } : {}), lines }),
+        })
+        id = created.id
+      }
+      if (send) {
+        await ownerFetch(`/api/v1/purchase-orders/${id}/order`, { method: 'POST' })
+      }
+      onDone(id)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not save the order.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <section className="card stack">
+      <div className="title-row">
+        <button type="button" className="link" onClick={onCancel}>← Orders</button>
+        <h2>{draft ? 'Change draft order' : 'New order'}</h2>
+      </div>
+
+      <div className="form-row">
+        <label>
+          Supplier
+          <select id="order-supplier" value={supplierID} disabled={!!draft} onChange={(e) => setSupplierID(e.target.value)}>
+            <option value="">Pick a supplier</option>
+            {suppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+          </select>
+        </label>
+        <label>
+          Reference (optional)
+          <input id="order-reference" value={reference} maxLength={60} disabled={!!draft} onChange={(e) => setReference(e.target.value)} />
+        </label>
+      </div>
+      {!draft && !newSupplier && <button type="button" className="link left" onClick={() => setNewSupplier({ name: '', phone: '' })}>+ New supplier</button>}
+      {newSupplier && (
+        <div className="link-box stack">
+          <div className="form-row">
+            <label>
+              Supplier name
+              <input id="supplier-name" value={newSupplier.name} maxLength={120} onChange={(e) => setNewSupplier({ ...newSupplier, name: e.target.value })} />
+            </label>
+            <label>
+              Phone (optional)
+              <input id="supplier-phone" inputMode="tel" value={newSupplier.phone} onChange={(e) => setNewSupplier({ ...newSupplier, phone: e.target.value })} />
+            </label>
+          </div>
+          <div className="actions">
+            <button type="button" onClick={() => setNewSupplier(null)}>Cancel</button>
+            <button type="button" className="primary" onClick={() => void addSupplier()}>Add supplier</button>
+          </div>
+        </div>
+      )}
+
+      <h3>Items</h3>
+      <ProductSearch label="Add an item" onPick={add} />
+      <ul className="receive-lines">
+        {parsed.map((p, i) => {
+          const r = p.row
+          const grams = countsInGrams(r.unitType, r.packName)
+          return (
+            <li key={r.sku} className="receive-line">
+              <div className="line-head">
+                <strong>{r.name}</strong>
+                <span className="row-end">
+                  {p.total !== null && <span>{formatNaira(p.total)}</span>}
+                  <button type="button" className="link" onClick={() => setRows((x) => x.filter((_, j) => j !== i))}>Remove</button>
+                </span>
+              </div>
+              <div className="line-inputs">
+                <label>
+                  Bought as
+                  <select value={r.packName ?? ''} onChange={(e) => update(i, { packName: e.target.value || null })}>
+                    {r.packs.map((name) => <option key={name} value={name}>{name}</option>)}
+                    <option value="">{r.unitType === 'weight_grams' ? 'Loose, by weight' : 'Single items'}</option>
+                  </select>
+                </label>
+                <label>
+                  {grams ? 'Weight (kg)' : r.packName ? `Number of ${r.packName}` : 'Number of items'}
+                  <input inputMode={grams ? 'decimal' : 'numeric'} value={r.quantity} onChange={(e) => update(i, { quantity: e.target.value })} />
+                </label>
+                <label>
+                  {costLabel(r.unitType, r.packName)}
+                  <input inputMode="decimal" value={r.cost} onChange={(e) => update(i, { cost: e.target.value })} />
+                </label>
+              </div>
+            </li>
+          )
+        })}
+      </ul>
+      {rows.length > 0 && (
+        <p className="order-total">
+          Total <strong>{formatNaira(total)}</strong>
+        </p>
+      )}
+
+      {error && <p className="error" role="alert">{error}</p>}
+      <div className="actions">
+        <button type="button" disabled={busy} onClick={() => void save(false)}>Save as draft</button>
+        <button type="button" className="primary" disabled={busy} onClick={() => void save(true)}>Send to supplier</button>
+      </div>
+      <p className="hint">A sent order shows on the receiving screen, so staff can count the delivery against it. Its costs are already known, so it only comes back to you if more arrives than you ordered.</p>
+    </section>
+  )
+}
+
+/** OrderDetail shows one order with what has arrived, and lets the owner change or send a draft. */
+function OrderDetail({ id, onBack, onEdit }: { id: string; onBack: () => void; onEdit: (order: Order) => void }) {
+  const [order, setOrder] = useState<Order | null>(null)
+  const [error, setError] = useState('')
+
+  const load = useCallback(() => {
+    ownerFetch<Order>(`/api/v1/purchase-orders/${id}`)
+      .then(setOrder)
+      .catch((err) => setError(err instanceof Error ? err.message : 'Could not load the order.'))
+  }, [id])
+
+  useEffect(() => load(), [load])
+
+  const total = useMemo(
+    () => order?.lines.reduce((sum, l) => sum + (l.unit_cost_kobo === null ? 0 : lineCost(l.unit_type, l.pack_name, l.quantity_ordered, l.unit_cost_kobo)), 0) ?? 0,
+    [order],
+  )
+
+  async function send() {
+    try {
+      await ownerFetch(`/api/v1/purchase-orders/${id}/order`, { method: 'POST' })
+      load()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not send the order.')
+    }
+  }
+
+  if (error) return <p className="error" role="alert">{error}</p>
+  if (!order) return <p className="muted">Loading…</p>
+
+  return (
+    <section className="card stack">
+      <div className="title-row">
+        <button type="button" className="link" onClick={onBack}>← Orders</button>
+        <h2>{order.supplier}</h2>
+        <span className={`status-pill ${order.status === 'received' ? 'ok' : 'low'}`}>{STATUS[order.status] ?? order.status}</span>
+      </div>
+      <p className="muted">
+        Made {day(order.created_at)}
+        {order.reference && ` · Ref ${order.reference}`}
+      </p>
+      <ul className="rows">
+        {order.lines.map((l) => (
+          <li key={l.id}>
+            <span>
+              {l.name}
+              <span className="muted">
+                {' · '}
+                {describeCount(l.quantity_ordered, l.unit_type, l.pack_name)}
+                {order.status !== 'draft' && ` · ${describeCount(l.quantity_received, l.unit_type, l.pack_name)} received`}
+              </span>
+            </span>
+            <span>{l.unit_cost_kobo === null ? '' : formatNaira(lineCost(l.unit_type, l.pack_name, l.quantity_ordered, l.unit_cost_kobo))}</span>
+          </li>
+        ))}
+      </ul>
+      <p className="order-total">
+        Total <strong>{formatNaira(total)}</strong>
+      </p>
+      {order.status === 'draft' && (
+        <div className="actions">
+          <button type="button" onClick={() => onEdit(order)}>Change</button>
+          <button type="button" className="primary" onClick={() => void send()}>Send to supplier</button>
+        </div>
+      )}
+      {order.status !== 'draft' && order.status !== 'received' && <p className="hint">Staff receive this order on the receiving screen when it arrives.</p>}
+    </section>
+  )
+}
+
+/** OrdersView lists supplier orders and lets the owner write, change and send them. */
+export default function OrdersView() {
+  const [group, setGroup] = useState<Group>('open')
+  const [orders, setOrders] = useState<OrderSummary[] | null>(null)
+  const [view, setView] = useState<{ kind: 'list' } | { kind: 'new' } | { kind: 'edit'; order: Order } | { kind: 'detail'; id: string }>({ kind: 'list' })
+  const [error, setError] = useState('')
+
+  const load = useCallback(async (g: Group) => {
+    try {
+      setOrders((await ownerFetch<{ orders: OrderSummary[] }>(`/api/v1/purchase-orders?status=${g}`)).orders)
+      setError('')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not load orders.')
+    }
+  }, [])
+
+  useEffect(() => {
+    if (view.kind === 'list') void load(group)
+  }, [group, view, load])
+
+  if (view.kind === 'new' || view.kind === 'edit') {
+    return (
+      <main className="owner-pad dashboard">
+        <OrderForm draft={view.kind === 'edit' ? view.order : undefined} onCancel={() => setView({ kind: 'list' })} onDone={(id) => setView({ kind: 'detail', id })} />
+      </main>
+    )
+  }
+  if (view.kind === 'detail') {
+    return (
+      <main className="owner-pad dashboard">
+        <OrderDetail id={view.id} onBack={() => setView({ kind: 'list' })} onEdit={(order) => setView({ kind: 'edit', order })} />
+      </main>
+    )
+  }
+
+  return (
+    <main className="owner-pad dashboard">
+      <div className="actions">
+        <button type="button" className="primary" onClick={() => setView({ kind: 'new' })}>+ New order</button>
+      </div>
+      <section className="card stack">
+        <div className="choice" role="group" aria-label="Show">
+          {GROUPS.map((g) => (
+            <button key={g.key} type="button" className={group === g.key ? 'active' : ''} aria-pressed={group === g.key} onClick={() => setGroup(g.key)}>{g.label}</button>
+          ))}
+        </div>
+        {error && <p className="error" role="alert">{error}</p>}
+        {orders && orders.length === 0 && <p className="muted">No orders here.</p>}
+        {orders && orders.length > 0 && (
+          <ul className="stock-list">
+            {orders.map((o) => (
+              <li key={o.id}>
+                <button type="button" onClick={() => setView({ kind: 'detail', id: o.id })}>
+                  <span className="stock-name">
+                    <strong>{o.supplier}</strong>
+                    <span className="muted">
+                      {day(o.created_at)} · {o.line_count} {o.line_count === 1 ? 'item' : 'items'}
+                      {o.reference && ` · Ref ${o.reference}`}
+                    </span>
+                  </span>
+                  <span className="stock-qty"><span className={`status-pill ${o.status === 'received' ? 'ok' : 'low'}`}>{STATUS[o.status] ?? o.status}</span></span>
+                  <span className="stock-value">{formatNaira(o.total_cost_kobo)}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </main>
+  )
+}

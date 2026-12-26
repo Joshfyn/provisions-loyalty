@@ -267,3 +267,16 @@
 .pos {
   color: var(--green);
 }
+
+.order-total {
+  display: flex;
+  justify-content: flex-end;
+  gap: 12px;
+  margin: 0;
+  font-size: 1.1rem;
+  font-variant-numeric: tabular-nums;
+}
+
+button.link.left {
+  justify-self: start;
+}

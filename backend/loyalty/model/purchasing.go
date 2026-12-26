@@ -486,3 +486,71 @@ func applyReceivedCost(ctx context.Context, db db.DBTX, productID int64, unitTyp
 func roundDiv(n, d int64) int64 {
 	return (n + d/2) / d
 }
+
+// Order list groups the owner can pick.
+const (
+	OrdersDraft = "draft"
+	OrdersOpen  = "open"
+	OrdersDone  = "done"
+)
+
+// OrderSummary is one supplier order in the owner's list.
+type OrderSummary struct {
+	ID         uuid.UUID  `json:"id"`
+	Supplier   string     `json:"supplier"`
+	Reference  *string    `json:"reference"`
+	Status     string     `json:"status"`
+	CreatedAt  time.Time  `json:"created_at"`
+	OrderedAt  *time.Time `json:"ordered_at"`
+	ReceivedAt *time.Time `json:"received_at"`
+	LineCount  int        `json:"line_count"`
+	TotalKobo  int64      `json:"total_cost_kobo"`
+}
+
+// ListOrders lists supplier orders, newest first, at most 100: drafts, open (sent and waiting for delivery)
+// or done (fully received). Deliveries that came with no order are not orders and are left out.
+func ListOrders(ctx context.Context, db db.DBTX, group string) ([]OrderSummary, error) {
+	rows, err := db.Query(ctx, `
+		SELECT      po.id, s.name, po.reference, po.status, po.created_at, po.ordered_at, po.received_at,
+		            COUNT(l.id),
+		            COALESCE(SUM(
+		                CASE
+		                    WHEN l.pack_size_id IS NULL AND p.unit_type = 'weight_grams'
+		                        THEN (l.quantity_ordered * l.unit_cost_kobo + 500) / 1000
+		                    ELSE l.quantity_ordered * l.unit_cost_kobo
+		                END
+		            ), 0)
+		FROM        purchase_orders po
+		INNER JOIN  suppliers s
+		    ON      s.id                    = po.supplier_id
+		LEFT JOIN   purchase_order_lines l
+		    ON      l.purchase_order_id     = po.id
+		LEFT JOIN   products p
+		    ON      p.id                    = l.product_id
+		WHERE       NOT po.unplanned
+		    AND     (
+		                ($1 = 'draft' AND po.status = 'draft')
+		                OR ($1 = 'open' AND po.status IN ('ordered', 'part_received'))
+		                OR ($1 = 'done' AND po.status = 'received')
+		            )
+		GROUP BY    po.id, s.name
+		ORDER BY    po.created_at DESC
+		LIMIT       100`,
+		group,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	orders := []OrderSummary{}
+	for rows.Next() {
+		var o OrderSummary
+		err := rows.Scan(&o.ID, &o.Supplier, &o.Reference, &o.Status, &o.CreatedAt, &o.OrderedAt, &o.ReceivedAt, &o.LineCount, &o.TotalKobo)
+		if err != nil {
+			return nil, err
+		}
+		orders = append(orders, o)
+	}
+	return orders, rows.Err()
+}

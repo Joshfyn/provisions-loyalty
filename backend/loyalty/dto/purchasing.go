@@ -54,3 +54,8 @@ type StockEventRequest struct {
 	IdempotencyKey string                `json:"idempotency_key" binding:"required,uuid"`
 	Lines          []LineQuantityRequest `json:"lines" binding:"required,min=1,max=200,dive"`
 }
+
+// ListOrdersRequest picks which orders to list: draft, open or done.
+type ListOrdersRequest struct {
+	Status string `form:"status" binding:"omitempty,oneof=draft open done"`
+}

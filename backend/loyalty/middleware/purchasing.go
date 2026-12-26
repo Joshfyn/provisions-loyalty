@@ -101,3 +101,18 @@ func ValidateOrderIDParam(c *gin.Context) {
 	c.Set(ReqBodyOrderID, id)
 	c.Next()
 }
+
+// ValidateListOrdersRequest binds which orders to list, open by default.
+func ValidateListOrdersRequest(c *gin.Context) {
+	req := dto.ListOrdersRequest{}
+	if err := c.ShouldBindQuery(&req); err != nil {
+		abortValidation(c, "status must be draft, open or done")
+		return
+	}
+	if req.Status == "" {
+		req.Status = "open"
+	}
+
+	c.Set(ReqBodyListOrders, req)
+	c.Next()
+}

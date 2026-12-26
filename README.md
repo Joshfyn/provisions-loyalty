@@ -132,7 +132,7 @@ Staff receive deliveries at http://localhost:5173/receive (or `/receive` on the 
 - record a delivery that came with no order;
 - note an item that isn't in the system, with its name, barcode and count.
 
-Staff can't add products or see cost prices. Deliveries with no order, more than was ordered, or unknown items show under **Deliveries** for the owner, who enters the cost prices, adds or links each unknown item (its stock goes in then) and confirms. Only the owner adds products, under **Products**.
+Staff can't add products or see cost prices. The owner makes supplier orders under **Orders**: pick or add a supplier, add items with their quantity and cost, then save a draft or send it. Staff then receive the delivery against the order, and it needs no checking unless more arrives than was ordered. Deliveries with no order, more than was ordered, or unknown items show under **Deliveries** for the owner, who enters the cost prices, adds or links each unknown item (its stock goes in then) and confirms. Only the owner adds products, under **Products**.
 
 ## Run the nightly jobs
 

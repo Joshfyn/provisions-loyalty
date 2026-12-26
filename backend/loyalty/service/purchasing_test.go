@@ -374,3 +374,34 @@ func (ts *TestSuiteData) TestReturnToSupplier() {
 		})
 	}
 }
+
+func (ts *TestSuiteData) TestListPurchaseOrders() {
+	listed := func(status, id string) map[string]interface{} {
+		w := ts.doRequest(http.MethodGet, "/api/v1/purchase-orders?status="+status, nil)
+		ts.Require().Equal(http.StatusOK, w.Code, w.Body.String())
+		for _, o := range ts.decode(w)["orders"].([]interface{}) {
+			if o.(map[string]interface{})["id"] == id {
+				return o.(map[string]interface{})
+			}
+		}
+		return nil
+	}
+
+	tests := []struct {
+		name     string
+		send     bool
+		expected string
+	}{
+		{name: "a draft is listed under drafts with its total cost", send: false, expected: "draft"},
+		{name: "a sent order is listed as open, waiting for delivery", send: true, expected: "open"},
+	}
+	for _, tt := range tests {
+		ts.Run(tt.name, func() {
+			f := ts.newOrder(tt.send)
+			o := listed(tt.expected, f.OrderID)
+			ts.Require().NotNil(o)
+			ts.Equal(60_000_000.0, o["total_cost_kobo"])
+			ts.Nil(listed("done", f.OrderID))
+		})
+	}
+}

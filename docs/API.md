@@ -228,6 +228,7 @@ All of these need the owner key. Errors here have a code and a message, for exam
 
 - `POST /api/v1/suppliers` with `name`, optional `phone_number` and `lead_time_days` (default 2). `GET /api/v1/suppliers` lists them.
 - `POST /api/v1/purchase-orders` starts a draft: `supplier_id`, optional `reference`, and `lines` of `sku`, optional `pack_name`, `quantity_ordered` and `unit_cost_kobo`. When a pack is named, quantity and cost are per pack.
+- `GET /api/v1/purchase-orders?status=draft|open|done` lists orders, newest first, at most 100: drafts, open ones (sent and waiting for delivery, or part received) or done. Each has `supplier`, `reference`, `status`, dates, `line_count` and `total_cost_kobo`. Deliveries that came with no order are not listed. `open` is the default.
 - `GET /api/v1/purchase-orders/:id` returns the order and its lines.
 - `PUT /api/v1/purchase-orders/:id/lines` replaces the lines. Only drafts can change (`409 order_not_editable`).
 - `POST /api/v1/purchase-orders/:id/order` marks the draft as sent.

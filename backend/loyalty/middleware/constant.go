@@ -44,6 +44,7 @@ const (
 	ReqBodyResolveUnknownItem     = "resolve_unknown_item"
 	CtxStaff                      = "staff"
 	ReqBodyStockList              = "stock_list"
+	ReqBodyListOrders             = "list_orders"
 )
 
 const MaxSyncBodyBytes = 5 << 20
