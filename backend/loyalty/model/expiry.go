@@ -78,7 +78,8 @@ func GetExpiringBatches(ctx context.Context, db db.DBTX, days int) ([]ExpiringBa
 		                ORDER BY b.expiry_date DESC NULLS FIRST, b.id DESC
 		                ROWS UNBOUNDED PRECEDING
 		            ) - b.quantity AS later_quantity
-		    FROM    stock_batches b
+		    FROM    stock_batches_effective b
+		    WHERE   b.quantity > 0
 		), remaining AS (
 		    SELECT  bt.*,
 		            LEAST(bt.quantity, GREATEST(0, COALESCE(s.quantity, 0) - bt.later_quantity)) AS left_quantity

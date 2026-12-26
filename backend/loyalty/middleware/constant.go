@@ -45,6 +45,8 @@ const (
 	CtxStaff                      = "staff"
 	ReqBodyStockList              = "stock_list"
 	ReqBodyListOrders             = "list_orders"
+	ReqBodyCorrectBatch           = "correct_batch"
+	ReqBodyAddBatch               = "add_batch"
 )
 
 const MaxSyncBodyBytes = 5 << 20

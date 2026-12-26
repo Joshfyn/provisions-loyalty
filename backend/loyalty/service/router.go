@@ -85,6 +85,8 @@ func NewLoyaltyRouter(svc *LoyaltyService) *gin.Engine {
 
 	owner.GET("/stock", middleware.ValidateStockListRequest, svc.GetStockList)
 	owner.GET("/stock/:sku", svc.GetStockDetail)
+	owner.POST("/stock/:sku/batches", middleware.ValidateAddBatchRequest, svc.AddBatch)
+	owner.POST("/stock/:sku/batches/:batch_id", middleware.ValidateCorrectBatchRequest, svc.CorrectBatch)
 	owner.GET("/staff", svc.ListStaff)
 	owner.POST("/staff", middleware.ValidateCreateStaffRequest, svc.CreateStaff)
 	owner.PATCH("/staff/:id", middleware.ValidateUpdateStaffRequest, svc.UpdateStaff)

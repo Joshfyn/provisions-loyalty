@@ -313,3 +313,64 @@ button.danger-link {
   width: 140px;
   min-height: 44px;
 }
+
+.expiry-total {
+  margin: 0;
+  font-size: 1.1rem;
+}
+
+.expiry-bar {
+  display: inline-block;
+  width: 120px;
+  height: 8px;
+  border-radius: 99px;
+  background: var(--line);
+  overflow: hidden;
+}
+
+.expiry-bar i {
+  display: block;
+  height: 100%;
+  background: var(--muted);
+}
+
+.expiry-bar i.ok {
+  background: var(--green);
+}
+
+.expiry-bar i.low {
+  background: var(--amber);
+}
+
+.expiry-bar i.out {
+  background: var(--red);
+}
+
+@media (max-width: 600px) {
+  .expiry-bar {
+    width: 60px;
+  }
+}
+
+.batch-list li {
+  display: grid;
+  gap: 8px;
+}
+
+.batch-row {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+
+.inline-date {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 600;
+}
+
+.inline-date input {
+  width: auto;
+}

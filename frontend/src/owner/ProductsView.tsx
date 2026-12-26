@@ -21,9 +21,11 @@ interface StockItem {
   status: 'ok' | 'low' | 'out'
   next_expiry: string | null
   sold_30d: number
+  expiring_quantity: number
 }
 
 interface StockList {
+  expiring_by: string
   items: StockItem[]
   total_value_kobo: number
   low: number
@@ -43,7 +45,8 @@ interface StockDetail {
   }
   stock: StockItem
   reorder_supplier: string | null
-  batches: { batch_number: string | null; expiry_date: string | null; quantity: number; received_at: string }[]
+  batches: { id: number; batch_number: string | null; expiry_date: string | null; quantity: number; received_at: string }[]
+  unbatched_quantity: number
   recent_movements: { at: string; movement_type: string; quantity_delta: number; reason: string | null }[]
 }
 
@@ -51,7 +54,7 @@ const FILTERS: { key: Filter; label: string }[] = [
   { key: 'all', label: 'All' },
   { key: 'low', label: 'Low or out' },
   { key: 'out', label: 'Out of stock' },
-  { key: 'expiring', label: 'Expiring in 7 days' },
+  { key: 'expiring', label: 'Expiring by a date' },
 ]
 
 const MOVEMENTS: Record<string, string> = {
@@ -140,6 +143,189 @@ function LowLevelForm({ detail, onSaved }: { detail: StockDetail; onSaved: () =>
       {message && <p className={message.ok ? 'done' : 'error'} role="status">{message.text}</p>}
       <div className="actions">
         <button type="submit" className="primary" disabled={busy}>Save low level</button>
+      </div>
+    </form>
+  )
+}
+
+/** todayISO is the local date as YYYY-MM-DD. */
+function todayISO(offsetDays = 0): string {
+  const d = new Date()
+  d.setDate(d.getDate() + offsetDays)
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
+/** ExpiryBreakdown splits the stock on hand by when it expires, and shows how much expires by a picked date. */
+function ExpiryBreakdown({ detail }: { detail: StockDetail }) {
+  const u = detail.product.unit_type
+  const [by, setBy] = useState(todayISO(7))
+  const today = todayISO()
+  const in7 = todayISO(7)
+  const in30 = todayISO(30)
+  const sum = (test: (date: string) => boolean) => detail.batches.filter((b) => b.expiry_date && test(b.expiry_date)).reduce((s, b) => s + b.quantity, 0)
+  const noDate = detail.batches.filter((b) => !b.expiry_date).reduce((s, b) => s + b.quantity, 0) + detail.unbatched_quantity
+  const rows = [
+    { label: 'Already expired', q: sum((d) => d < today), tone: 'out' },
+    { label: 'Expires within 7 days', q: sum((d) => d >= today && d <= in7), tone: 'low' },
+    { label: 'Expires in 8 to 30 days', q: sum((d) => d > in7 && d <= in30), tone: 'ok' },
+    { label: 'Expires after 30 days', q: sum((d) => d > in30), tone: 'ok' },
+    { label: 'No expiry date', q: noDate, tone: '' },
+  ]
+  const total = detail.stock.quantity_on_hand
+  const byQty = by ? sum((d) => d <= by) : 0
+
+  return (
+    <section className="card stack">
+      <h3>Stock by expiry</h3>
+      <p className="expiry-total">
+        <strong>{amount(u, total)}</strong> on hand in total
+      </p>
+      <ul className="rows">
+        {rows.map((r) => (
+          <li key={r.label}>
+            <span>{r.label}</span>
+            <span className="row-end">
+              <span className="expiry-bar" aria-hidden><i className={r.tone} style={{ width: `${total > 0 ? (r.q / total) * 100 : 0}%` }} /></span>
+              <strong>{amount(u, r.q)}</strong>
+            </span>
+          </li>
+        ))}
+      </ul>
+      <div className="form-row">
+        <label>
+          Expiring on or before
+          <input id="expiry-by" type="date" value={by} onChange={(e) => setBy(e.target.value)} />
+        </label>
+      </div>
+      {by && (
+        <p className="notice">
+          <strong>{amount(u, byQty)}</strong> of {detail.product.name} expires on or before {day(by)}
+          {total > 0 && ` (${Math.round((byQty / total) * 100)}% of the stock)`}.
+        </p>
+      )}
+    </section>
+  )
+}
+
+const REASONS = [
+  { value: 'recount', label: 'Recount: the count was wrong' },
+  { value: 'thawed', label: 'Thawed: write off as waste' },
+  { value: 'expired', label: 'Expired: write off as waste' },
+  { value: 'damaged', label: 'Damaged: write off as waste' },
+]
+
+/** BatchCorrectForm corrects one batch: a new count with its reason, a new expiry date, or both. */
+function BatchCorrectForm({ sku, unitType, batch, onDone, onCancel }: { sku: string; unitType: UnitType; batch: StockDetail['batches'][number]; onDone: (d: StockDetail) => void; onCancel: () => void }) {
+  const [count, setCount] = useState(unitType === 'weight_grams' ? String(batch.quantity / 1000) : String(batch.quantity))
+  const [reason, setReason] = useState('recount')
+  const [expiry, setExpiry] = useState(batch.expiry_date ?? '')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  async function save(e: FormEvent) {
+    e.preventDefault()
+    const counted = unitType === 'weight_grams' ? (count.trim() === '0' ? 0 : parseWeight(count, 'kg')) : /^\d{1,7}$/.test(count.trim()) ? Number(count) : null
+    if (counted === null) {
+      setError(unitType === 'weight_grams' ? 'Enter the weight in kg, such as 7.5, or 0.' : 'Enter a whole number of items, or 0.')
+      return
+    }
+    const body: Record<string, unknown> = {}
+    if (counted !== batch.quantity) {
+      body.counted_quantity = counted
+      body.reason = reason
+    }
+    if (expiry !== (batch.expiry_date ?? '')) {
+      if (expiry) body.expiry_date = expiry
+      else body.clear_expiry = true
+    }
+    if (Object.keys(body).length === 0) {
+      setError('Change the count or the expiry date first.')
+      return
+    }
+    setBusy(true)
+    setError('')
+    try {
+      onDone(await ownerFetch<StockDetail>(`/api/v1/stock/${encodeURIComponent(sku)}/batches/${batch.id}`, { method: 'POST', body: JSON.stringify(body) }))
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not save.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <form className="link-box stack" onSubmit={save}>
+      <div className="form-row">
+        <label>
+          Counted now ({unitType === 'weight_grams' ? 'kg' : 'items'})
+          <input id={`batch-count-${batch.id}`} inputMode="decimal" value={count} onChange={(e) => setCount(e.target.value)} />
+        </label>
+        <label>
+          Why it changed
+          <select id={`batch-reason-${batch.id}`} value={reason} onChange={(e) => setReason(e.target.value)}>
+            {REASONS.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
+          </select>
+        </label>
+        <label>
+          Expiry date
+          <input id={`batch-expiry-${batch.id}`} type="date" value={expiry} onChange={(e) => setExpiry(e.target.value)} />
+        </label>
+      </div>
+      {error && <p className="error" role="alert">{error}</p>}
+      <div className="actions">
+        <button type="button" onClick={onCancel}>Cancel</button>
+        <button type="submit" className="primary" disabled={busy}>Save batch</button>
+      </div>
+    </form>
+  )
+}
+
+/** AddExpiryForm gives stock with no batch, such as opening stock, an expiry date. */
+function AddExpiryForm({ sku, unitType, max, onDone, onCancel }: { sku: string; unitType: UnitType; max: number; onDone: (d: StockDetail) => void; onCancel: () => void }) {
+  const [quantity, setQuantity] = useState(unitType === 'weight_grams' ? String(max / 1000) : String(max))
+  const [expiry, setExpiry] = useState('')
+  const [batchNumber, setBatchNumber] = useState('')
+  const [error, setError] = useState('')
+
+  async function save(e: FormEvent) {
+    e.preventDefault()
+    const q = unitType === 'weight_grams' ? parseWeight(quantity, 'kg') : /^\d{1,7}$/.test(quantity.trim()) ? Number(quantity) : null
+    if (!q || !expiry) {
+      setError('Enter how much and its expiry date.')
+      return
+    }
+    try {
+      onDone(
+        await ownerFetch<StockDetail>(`/api/v1/stock/${encodeURIComponent(sku)}/batches`, {
+          method: 'POST',
+          body: JSON.stringify({ quantity: q, expiry_date: expiry, ...(batchNumber.trim() ? { batch_number: batchNumber.trim() } : {}) }),
+        }),
+      )
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not save.')
+    }
+  }
+
+  return (
+    <form className="link-box stack" onSubmit={save}>
+      <div className="form-row">
+        <label>
+          How much ({unitType === 'weight_grams' ? 'kg' : 'items'})
+          <input id="add-expiry-quantity" inputMode="decimal" value={quantity} onChange={(e) => setQuantity(e.target.value)} />
+        </label>
+        <label>
+          Expiry date
+          <input id="add-expiry-date" type="date" value={expiry} onChange={(e) => setExpiry(e.target.value)} required />
+        </label>
+        <label>
+          Batch number (optional)
+          <input id="add-expiry-batch" value={batchNumber} maxLength={60} onChange={(e) => setBatchNumber(e.target.value)} />
+        </label>
+      </div>
+      {error && <p className="error" role="alert">{error}</p>}
+      <div className="actions">
+        <button type="button" onClick={onCancel}>Cancel</button>
+        <button type="submit" className="primary">Save expiry date</button>
       </div>
     </form>
   )
@@ -293,6 +479,8 @@ function ProductDetail({ sku, onBack }: { sku: string; onBack: () => void }) {
   const [error, setError] = useState('')
   const [editing, setEditing] = useState(false)
   const [saved, setSaved] = useState('')
+  const [correcting, setCorrecting] = useState<number | null>(null)
+  const [addingExpiry, setAddingExpiry] = useState(false)
 
   const load = useCallback(() => {
     ownerFetch<StockDetail>(`/api/v1/stock/${encodeURIComponent(sku)}`)
@@ -347,6 +535,8 @@ function ProductDetail({ sku, onBack }: { sku: string; onBack: () => void }) {
         </div>
       </section>
 
+      <ExpiryBreakdown detail={d} />
+
       <LowLevelForm key={`${s.reorder_point}-${d.reorder_supplier}`} detail={d} onSaved={load} />
 
       <section className="card">
@@ -362,16 +552,51 @@ function ProductDetail({ sku, onBack }: { sku: string; onBack: () => void }) {
 
       <section className="card">
         <h3>Batches on hand</h3>
-        {d.batches.length === 0 ? (
+        <p className="hint">Stock is counted as sold from the batch that expires first. Correct a batch after a recount, or to write off thawed, expired or damaged stock.</p>
+        {d.batches.length === 0 && d.unbatched_quantity === 0 ? (
           <p className="muted">No batches with stock left.</p>
         ) : (
-          <ul className="rows">
-            {d.batches.map((b, i) => (
-              <li key={i}>
-                <span>{b.expiry_date ? `Expires ${day(b.expiry_date)}` : 'No expiry date'}{b.batch_number && <span className="muted"> · {b.batch_number}</span>}</span>
-                <span>{amount(u, b.quantity)} <span className="muted">· in {day(b.received_at)}</span></span>
+          <ul className="rows batch-list">
+            {d.batches.map((b) => (
+              <li key={b.id}>
+                <div className="batch-row">
+                  <span>{b.expiry_date ? `Expires ${day(b.expiry_date)}` : 'No expiry date'}{b.batch_number && <span className="muted"> · {b.batch_number}</span>}</span>
+                  <span className="row-end">
+                    {amount(u, b.quantity)} <span className="muted">· in {day(b.received_at)}</span>
+                    {correcting !== b.id && <button type="button" className="link" onClick={() => { setCorrecting(b.id); setAddingExpiry(false) }}>Correct</button>}
+                  </span>
+                </div>
+                {correcting === b.id && (
+                  <BatchCorrectForm
+                    sku={d.product.sku}
+                    unitType={u}
+                    batch={b}
+                    onCancel={() => setCorrecting(null)}
+                    onDone={(next) => { setD(next); setCorrecting(null); setSaved('Batch corrected.') }}
+                  />
+                )}
               </li>
             ))}
+            {d.unbatched_quantity > 0 && (
+              <li>
+                <div className="batch-row">
+                  <span>No batch or expiry date <span className="muted">· such as opening stock</span></span>
+                  <span className="row-end">
+                    {amount(u, d.unbatched_quantity)}
+                    {!addingExpiry && <button type="button" className="link" onClick={() => { setAddingExpiry(true); setCorrecting(null) }}>Add expiry date</button>}
+                  </span>
+                </div>
+                {addingExpiry && (
+                  <AddExpiryForm
+                    sku={d.product.sku}
+                    unitType={u}
+                    max={d.unbatched_quantity}
+                    onCancel={() => setAddingExpiry(false)}
+                    onDone={(next) => { setD(next); setAddingExpiry(false); setSaved('Expiry date saved.') }}
+                  />
+                )}
+              </li>
+            )}
           </ul>
         )}
       </section>
@@ -409,6 +634,7 @@ function ProductDetail({ sku, onBack }: { sku: string; onBack: () => void }) {
 export default function ProductsView() {
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<Filter>('all')
+  const [by, setBy] = useState(todayISO(7))
   const [list, setList] = useState<StockList | null>(null)
   const [error, setError] = useState('')
   const [open, setOpen] = useState<string | null>(null)
@@ -416,10 +642,10 @@ export default function ProductsView() {
   const [added, setAdded] = useState('')
   const latest = useRef(0)
 
-  const load = useCallback(async (q: string, f: Filter) => {
+  const load = useCallback(async (q: string, f: Filter, date: string) => {
     const id = ++latest.current
     try {
-      const body = await ownerFetch<StockList>(`/api/v1/stock?filter=${f}&q=${encodeURIComponent(q)}`)
+      const body = await ownerFetch<StockList>(`/api/v1/stock?filter=${f}&q=${encodeURIComponent(q)}${date ? `&by=${date}` : ''}`)
       if (id === latest.current) {
         setList(body)
         setError('')
@@ -430,9 +656,9 @@ export default function ProductsView() {
   }, [])
 
   useEffect(() => {
-    const timer = setTimeout(() => void load(query.trim(), filter), 250)
+    const timer = setTimeout(() => void load(query.trim(), filter, by), 250)
     return () => clearTimeout(timer)
-  }, [query, filter, load])
+  }, [query, filter, by, load])
 
   if (open) {
     return (
@@ -450,7 +676,7 @@ export default function ProductsView() {
           onCreated={(sku) => {
             setAdding(false)
             setAdded(`Added ${sku}. Tills pick it up when they next refresh.`)
-            void load(query.trim(), filter)
+            void load(query.trim(), filter, by)
           }}
         />
       ) : (
@@ -475,6 +701,12 @@ export default function ProductsView() {
             <button key={f.key} type="button" className={filter === f.key ? 'active' : ''} aria-pressed={filter === f.key} onClick={() => setFilter(f.key)}>{f.label}</button>
           ))}
         </div>
+        {filter === 'expiring' && (
+          <label className="inline-date">
+            Expiring on or before
+            <input id="list-expiring-by" type="date" value={by} onChange={(e) => setBy(e.target.value)} />
+          </label>
+        )}
         {error && <p className="error" role="alert">{error}</p>}
         {list && list.items.length === 0 && <p className="muted">No products match.</p>}
         {list && list.items.length > 0 && (
@@ -484,7 +716,10 @@ export default function ProductsView() {
                 <button type="button" onClick={() => setOpen(it.sku)}>
                   <span className="stock-name">
                     <strong>{it.name}</strong>
-                    <span className="muted">{it.category}{it.next_expiry && ` · next expiry ${day(it.next_expiry)}`}</span>
+                    <span className="muted">
+                      {it.category}
+                      {filter === 'expiring' ? ` · ${amount(it.unit_type, it.expiring_quantity)} expires by ${day(list.expiring_by)}` : it.next_expiry && ` · next expiry ${day(it.next_expiry)}`}
+                    </span>
                   </span>
                   <span className="stock-qty">
                     <strong>{amount(it.unit_type, it.quantity_on_hand)}</strong>

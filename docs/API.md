@@ -222,6 +222,17 @@ Owner only.
 - `GET /api/v1/stock?q=...&filter=all|low|out|expiring` lists active products with `quantity_on_hand` (grams or items), `average_cost_kobo`, `stock_value_kobo`, `reorder_point`, `status` (`ok`, `low` below the low level, or `out` at zero), `next_expiry` (the soonest expiry date with stock left) and `sold_30d`. `q` matches the name, SKU or category. `low` shows low and out items; `expiring` shows items with stock expiring within 7 days. Out and low items come first. The response also has `total_value_kobo`, `low` and `out` for the items shown.
 - `GET /api/v1/stock/:sku` returns the `product` (prices, PLU, barcodes, pack sizes), its `stock` as above, `reorder_supplier`, `batches` still on hand (counted earliest expiry first as sold) with their expiry dates, and its last 20 `recent_movements`.
 
+## Batches and expiry
+
+Owner only. Quantities are grams for weighed products and items for the rest.
+
+- `GET /api/v1/stock?filter=expiring&by=2026-12-31` lists products with stock expiring on or before `by` (a week ahead when left out). Every item in the list has `expiring_quantity`, how much expires by that date, and the response has `expiring_by`.
+- `GET /api/v1/stock/:sku` gives each batch on hand its `id`, and `unbatched_quantity`: stock with no batch and so no expiry date, such as opening stock.
+- `POST /api/v1/stock/:sku/batches/:batch_id` corrects one batch. Send `counted_quantity` with a `reason` (`recount`, `thawed`, `expired` or `damaged`), a new `expiry_date` (or `clear_expiry: true`), or both. A recount is an `adjusted` stock change and can go up or down; the other reasons are `wasted` and can only go down (`400 waste_must_reduce`). The change belongs to the batch, so other batches stay as they are. A new expiry date is saved as a new row; the newest one counts. Nothing to change is `400 nothing_to_change`. The response is the product's stock detail.
+- `POST /api/v1/stock/:sku/batches` with `quantity`, `expiry_date` and an optional `batch_number` gives that much stock with no batch an expiry date. Stock on hand doesn't change. More than has no batch is `409 no_unbatched_stock`.
+
+Batches are read through the `stock_batches_effective` view, which adds each batch's own stock changes and its newest expiry date.
+
 ## Suppliers and purchase orders
 
 All of these need the owner key. Errors here have a code and a message, for example `{"error": "over_receipt", "message": "more received than is outstanding"}`.
