@@ -80,6 +80,8 @@ func NewLoyaltyRouter(svc *LoyaltyService) *gin.Engine {
 	owner.POST("/purchase-orders/:id/receive", middleware.ValidateStockEventRequest, svc.ReceivePurchaseOrder)
 	owner.POST("/purchase-orders/:id/returns", middleware.ValidateStockEventRequest, svc.ReturnToSupplier)
 
+	owner.GET("/stock", middleware.ValidateStockListRequest, svc.GetStockList)
+	owner.GET("/stock/:sku", svc.GetStockDetail)
 	owner.GET("/staff", svc.ListStaff)
 	owner.POST("/staff", middleware.ValidateCreateStaffRequest, svc.CreateStaff)
 	owner.PATCH("/staff/:id", middleware.ValidateUpdateStaffRequest, svc.UpdateStaff)

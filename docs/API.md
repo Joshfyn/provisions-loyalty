@@ -210,6 +210,13 @@ Each synced sale takes its lines out of stock in the same database transaction. 
 - `GET /api/v1/inventory/:sku` returns `quantity_on_hand`, `is_negative`, `average_cost_kobo` and `stock_value_kobo`.
 - `GET /api/v1/inventory?negative=true&limit=100&offset=0` lists stock, optionally only items below zero.
 
+## Stock view for the owner
+
+Owner only.
+
+- `GET /api/v1/stock?q=...&filter=all|low|out|expiring` lists active products with `quantity_on_hand` (grams or items), `average_cost_kobo`, `stock_value_kobo`, `reorder_point`, `status` (`ok`, `low` at or under the reorder point, or `out` at zero or below), `next_expiry` (the soonest expiry date with stock left) and `sold_30d`. `q` matches the name, SKU or category. `low` shows low and out items; `expiring` shows items with stock expiring within 7 days. Out and low items come first. The response also has `total_value_kobo`, `low` and `out` for the items shown.
+- `GET /api/v1/stock/:sku` returns the `product` (prices, PLU, barcodes, pack sizes), its `stock` as above, `reorder_supplier`, `batches` still on hand (counted earliest expiry first as sold) with their expiry dates, and its last 20 `recent_movements`.
+
 ## Suppliers and purchase orders
 
 All of these need the owner key. Errors here have a code and a message, for example `{"error": "over_receipt", "message": "more received than is outstanding"}`.

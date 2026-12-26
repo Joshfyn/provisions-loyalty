@@ -43,6 +43,7 @@ const (
 	ReqBodySetLineCosts           = "set_line_costs"
 	ReqBodyResolveUnknownItem     = "resolve_unknown_item"
 	CtxStaff                      = "staff"
+	ReqBodyStockList              = "stock_list"
 )
 
 const MaxSyncBodyBytes = 5 << 20
