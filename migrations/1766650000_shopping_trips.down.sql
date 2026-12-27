@@ -21,6 +21,12 @@ ALTER TABLE purchase_order_lines
     DROP COLUMN not_found,
     DROP COLUMN client_key;
 
+-- trips have no single vendor, so they stay as deliveries with no order
+UPDATE      purchase_orders
+SET         unplanned   = TRUE
+WHERE       is_trip
+    AND     supplier_id IS NULL;
+
 ALTER TABLE purchase_orders
     DROP CONSTRAINT purchase_orders_supplier_unless_unplanned;
 
