@@ -6,7 +6,8 @@ import SaleScreen from './components/SaleScreen'
 import SettingsScreen from './components/SettingsScreen'
 import SetupScreen from './components/SetupScreen'
 import { CatalogueError, refreshCatalogue } from './lib/catalogue'
-import { availableStock, refreshStock } from './lib/stock'
+import { sendHolds } from './lib/holds'
+import { availableStock, heldStock, refreshStock } from './lib/stock'
 import {
   countPending,
   getSettings,
@@ -43,6 +44,7 @@ export default function App() {
   const [sync, setSync] = useState<SyncState>({ failures: 0 })
   const [view, setView] = useState<'sale' | 'rejected' | 'settings'>('sale')
   const [available, setAvailable] = useState<Record<string, number> | null>(null)
+  const [held, setHeld] = useState<Record<string, number>>({})
   const online = useOnline()
 
   const refreshCounts = useCallback(async () => {
@@ -52,11 +54,14 @@ export default function App() {
     setPending(await countPending(db))
     setRejected(await listRejected(db))
     setSync(await getSyncState(db))
-    // after each sale and sync, take fresh stock levels when online and count this till's unsent sales off them
+    // after each sale, hold and sync: tell the server what this till holds, take fresh stock levels, and count
+    // this till's unsent and held sales off them
     if (navigator.onLine) {
+      await sendHolds(db)
       await refreshStock(db)
     }
     setAvailable(await availableStock(db))
+    setHeld(await heldStock(db))
   }, [db])
 
   const syncNow = useSync(hasKey ? db : null, online, refreshCounts)
@@ -137,6 +142,7 @@ export default function App() {
           db={db}
           products={products}
           available={available}
+          held={held}
           index={index}
           scaleLayout={scaleLayout}
           paper={paper}

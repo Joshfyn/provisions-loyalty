@@ -14,6 +14,7 @@ func NewLoyaltyRouter(svc *LoyaltyService) *gin.Engine {
 
 	till := r.Group("/api/v1", svc.RequireDevice)
 	till.POST("/transactions/sync", middleware.ValidateSyncTransactionsRequest, svc.SyncTransactions)
+	till.PUT("/holds", middleware.ValidateReplaceHoldsRequest, svc.ReplaceHolds)
 
 	read := r.Group("/api/v1", svc.RequireDeviceOrOwner)
 	read.POST("/customers/lookup-or-create", middleware.ValidateLookupOrCreateCustomerRequest, svc.LookupOrCreateCustomer)

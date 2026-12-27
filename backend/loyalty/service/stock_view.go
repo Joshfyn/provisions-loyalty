@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/gofrs/uuid"
 	"github.com/jackc/pgx/v5"
 
 	"provisions-loyalty/loyalty/dto"
@@ -60,9 +61,15 @@ func (svc *LoyaltyService) GetStockDetail(c *gin.Context) {
 	c.JSON(http.StatusOK, detail)
 }
 
-// GetTillStockLevels gives the till what is in stock, so it can refuse to sell what isn't there.
+// GetTillStockLevels gives the till what is in stock and what other tills hold, so it can warn before selling
+// what isn't there.
 func (svc *LoyaltyService) GetTillStockLevels(c *gin.Context) {
-	levels, err := model.ListTillStockLevels(c.Request.Context(), svc.DB)
+	var deviceID *uuid.UUID
+	if d, ok := c.Get(middleware.CtxDevice); ok {
+		id := d.(model.Device).ID
+		deviceID = &id
+	}
+	levels, err := model.ListTillStockLevels(c.Request.Context(), svc.DB, deviceID)
 	if err != nil {
 		svc.failInternal(c, "GetTillStockLevels failed to list", err)
 		return

@@ -1,6 +1,7 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb'
 
 import type { Promotion, UnitType } from './pricing'
+import type { CartLine } from './sales'
 import type { ScaleLayout } from './scan'
 
 export const DB_NAME = 'provisions-till'
@@ -69,10 +70,25 @@ export interface UnknownBarcode {
   picked_sku?: string
 }
 
-/** StockSnapshot is how much of each item the server last said was in stock, by SKU. */
+/** StockSnapshot is how much of each item the server last said was in stock, and held at other tills, by SKU. */
 export interface StockSnapshot {
   levels: Record<string, number>
+  heldElsewhere?: Record<string, number>
   at: string
+}
+
+/** HeldCustomer is who a held sale is for, as far as the cashier had got. */
+export type HeldCustomer = { kind: 'none' } | { kind: 'walk-in' } | { kind: 'phone'; e164: string }
+
+/** HeldSale is a sale put on hold so the cashier can serve someone else. Its items stay taken until it is finished or cancelled. */
+export interface HeldSale {
+  id: string
+  held_at: string
+  lines: CartLine[]
+  customer: HeldCustomer
+  consent: boolean
+  payment: PaymentMethod | null
+  sell_anyway: string[]
 }
 
 /** QueuedConsent is a customer's yes to messages, taken at the till, waiting to reach the server. */
@@ -90,6 +106,7 @@ interface TillDB extends DBSchema {
   unknownBarcodes: { key: string; value: UnknownBarcode }
   stock: { key: string; value: StockSnapshot }
   consents: { key: string; value: QueuedConsent }
+  held: { key: string; value: HeldSale }
 }
 
 export type TillDatabase = IDBPDatabase<TillDB>
@@ -98,7 +115,7 @@ const SETTINGS_KEY = 'till'
 
 /** openTillDB opens the till's on-device database. */
 export function openTillDB(name = DB_NAME): Promise<TillDatabase> {
-  return openDB<TillDB>(name, 5, {
+  return openDB<TillDB>(name, 6, {
     upgrade(db, oldVersion) {
       if (oldVersion < 1) {
         db.createObjectStore('products', { keyPath: 'sku' })
@@ -116,6 +133,9 @@ export function openTillDB(name = DB_NAME): Promise<TillDatabase> {
       }
       if (oldVersion < 5) {
         db.createObjectStore('consents')
+      }
+      if (oldVersion < 6) {
+        db.createObjectStore('held', { keyPath: 'id' })
       }
     },
   })

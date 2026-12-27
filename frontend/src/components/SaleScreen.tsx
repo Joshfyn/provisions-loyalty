@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 
-import { queueConsent, recordUnknownBarcode, type PaperWidth, type PaymentMethod, type Product, type TillDatabase } from '../lib/db'
+import { queueConsent, recordUnknownBarcode, type HeldCustomer, type HeldSale, type PaperWidth, type PaymentMethod, type Product, type TillDatabase } from '../lib/db'
+import { holdSale, listHeld, takeHeld } from '../lib/holds'
 import type { ReceiptInput } from '../lib/receipt'
 import { formatNaira } from '../lib/money'
 import { priceAt, promoLabel } from '../lib/pricing'
@@ -18,6 +19,8 @@ interface Props {
   products: Product[]
   // available is what each item has left on this till, or null before stock has loaded
   available: Record<string, number> | null
+  // held is what sales on hold keep back, here and at other tills, by SKU
+  held: Record<string, number>
   index: CatalogueIndex
   scaleLayout: ScaleLayout | null
   paper: PaperWidth
@@ -35,7 +38,7 @@ const PAYMENTS: { value: PaymentMethod; label: string }[] = [
 ]
 
 /** SaleScreen rings up a sale from the products on the device and saves it to the outbox, online or not. */
-export default function SaleScreen({ db, products, available, index, scaleLayout, paper, storeName, receipt, onReceipt, onSaleFinished }: Props) {
+export default function SaleScreen({ db, products, available, held, index, scaleLayout, paper, storeName, receipt, onReceipt, onSaleFinished }: Props) {
   const [lines, setLines] = useState<CartLine[]>([])
   const [search, setSearch] = useState('')
   const [weighing, setWeighing] = useState<Product | null>(null)
@@ -50,6 +53,8 @@ export default function SaleScreen({ db, products, available, index, scaleLayout
   const [stockCheck, setStockCheck] = useState<{ product: Product; quantityOrGrams: number | null; text: string } | null>(null)
   // sellAnyway holds items the cashier chose to sell with none showing, so this sale doesn't ask again
   const [sellAnyway, setSellAnyway] = useState<Set<string>>(new Set())
+  const [heldSales, setHeldSales] = useState<HeldSale[]>([])
+  const [confirmCancel, setConfirmCancel] = useState<string | null>(null)
   // now ticks each minute so tiles show a sale price as it starts and ends
   const [now, setNow] = useState(() => new Date())
 
@@ -57,6 +62,10 @@ export default function SaleScreen({ db, products, available, index, scaleLayout
     const t = setInterval(() => setNow(new Date()), 60_000)
     return () => clearInterval(t)
   }, [])
+
+  useEffect(() => {
+    void listHeld(db).then(setHeldSales)
+  }, [db])
   const searchBox = useRef<HTMLInputElement>(null)
 
   const shown = useMemo(() => {
@@ -77,13 +86,13 @@ export default function SaleScreen({ db, products, available, index, scaleLayout
   }, [])
 
   const addLine = useCallback((product: Product, quantityOrGrams: number) => {
-    const problem = sellAnyway.has(product.sku) ? null : stockProblem(product, quantityOrGrams, available, lines)
+    const problem = sellAnyway.has(product.sku) ? null : stockProblem(product, quantityOrGrams, available, lines, held)
     if (problem) {
       setStockCheck({ product, quantityOrGrams, text: problem })
       return
     }
     pushLine(product, quantityOrGrams)
-  }, [available, lines, sellAnyway, pushLine])
+  }, [available, held, lines, sellAnyway, pushLine])
 
   const handleScan = useCallback(
     (code: string) => {
@@ -138,7 +147,7 @@ export default function SaleScreen({ db, products, available, index, scaleLayout
     }
     if (product.unit_type === 'weight_grams') {
       // don't ask for a weight when there is none left to sell
-      const problem = sellAnyway.has(product.sku) ? null : stockProblem(product, 1, available, lines)
+      const problem = sellAnyway.has(product.sku) ? null : stockProblem(product, 1, available, lines, held)
       if (problem) {
         setStockCheck({ product, quantityOrGrams: null, text: problem })
         return
@@ -147,6 +156,54 @@ export default function SaleScreen({ db, products, available, index, scaleLayout
     } else {
       addLine(product, 1)
     }
+  }
+
+  function clearSale() {
+    setLines([])
+    setSellAnyway(new Set())
+    setCustomer({ kind: 'none' })
+    setConsent(false)
+    setPayment(null)
+  }
+
+  // holdCurrent puts the sale being rung up on hold, keeping its items, customer and payment choice
+  async function holdCurrent() {
+    const heldCustomer: HeldCustomer = customer.kind === 'phone' || customer.kind === 'walk-in' ? customer : { kind: 'none' }
+    await holdSale(db, { lines, customer: heldCustomer, consent, payment, sell_anyway: [...sellAnyway] })
+    clearSale()
+  }
+
+  async function hold() {
+    await holdCurrent()
+    setHeldSales(await listHeld(db))
+    setMessage({ kind: 'done', text: 'Sale on hold. Its items stay kept for it. Serve the next customer.' })
+    onSaleFinished()
+  }
+
+  async function resume(id: string) {
+    const holdingCurrent = lines.length > 0
+    if (holdingCurrent) {
+      await holdCurrent()
+    }
+    const sale = await takeHeld(db, id)
+    if (sale) {
+      setLines(sale.lines)
+      setCustomer(sale.customer)
+      setConsent(sale.consent)
+      setPayment(sale.payment)
+      setSellAnyway(new Set(sale.sell_anyway))
+    }
+    setHeldSales(await listHeld(db))
+    setMessage(holdingCurrent ? { kind: 'done', text: 'The sale you were on is now on hold.' } : null)
+    onSaleFinished()
+  }
+
+  async function cancelHeld(id: string) {
+    await takeHeld(db, id)
+    setConfirmCancel(null)
+    setHeldSales(await listHeld(db))
+    setMessage({ kind: 'done', text: 'Held sale cancelled. Its items are free to sell.' })
+    onSaleFinished()
   }
 
   async function finish() {
@@ -161,11 +218,7 @@ export default function SaleScreen({ db, products, available, index, scaleLayout
         await queueConsent(db, customer.e164, 'whatsapp')
       }
       onReceipt({ storeName, saleID: sale.idempotency_key, when: new Date(sale.occurred_at), lines, paymentMethod: sale.payment_method, customerPhone: sale.customer_phone })
-      setLines([])
-      setSellAnyway(new Set())
-      setCustomer({ kind: 'none' })
-      setConsent(false)
-      setPayment(null)
+      clearSale()
       setMessage({ kind: 'done', text: `Sale saved: ${formatNaira(sale.total_amount_kobo)}` })
       onSaleFinished()
     } catch (err) {
@@ -207,12 +260,13 @@ export default function SaleScreen({ db, products, available, index, scaleLayout
           <div className="grid">
             {shown.map((p) => {
               const out = available !== null && p.sku in available && available[p.sku] <= 0
+              const onHold = out && (held[p.sku] ?? 0) > 0
               const { priceKobo, promo } = priceAt(p, now)
               return (
                 <button key={p.sku} type="button" className={`tile${out ? ' out' : ''}`} onClick={() => tap(p)}>
                   <span className="tile-name">{p.name}</span>
                   <span className="tile-price">
-                    {out ? 'Out of stock' : `${formatNaira(priceKobo)}${p.unit_type === 'weight_grams' ? ' / kg' : ''}`}
+                    {onHold ? 'On hold' : out ? 'Out of stock' : `${formatNaira(priceKobo)}${p.unit_type === 'weight_grams' ? ' / kg' : ''}`}
                   </span>
                   {!out && promo && <span className="tile-promo">{promoLabel(promo)}</span>}
                 </button>
@@ -223,6 +277,36 @@ export default function SaleScreen({ db, products, available, index, scaleLayout
       </section>
 
       <section className="cart" aria-label="Current sale">
+        {heldSales.length > 0 && (
+          <div className="held" aria-label="Sales on hold">
+            <h3>On hold ({heldSales.length})</h3>
+            <ul>
+              {heldSales.map((s) => {
+                const items = s.lines.reduce((n, l) => n + (l.unitType === 'unit' ? l.quantityOrGrams : 1), 0)
+                const who = s.customer.kind === 'phone' ? ` · …${s.customer.e164.slice(-4)}` : ''
+                return (
+                  <li key={s.id}>
+                    <span>
+                      <strong>{formatNaira(cartTotal(s.lines))}</strong>
+                      <span className="muted"> · {items} {items === 1 ? 'item' : 'items'}{who} · held {new Date(s.held_at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}</span>
+                    </span>
+                    {confirmCancel === s.id ? (
+                      <span className="held-actions">
+                        <button type="button" onClick={() => setConfirmCancel(null)}>Keep</button>
+                        <button type="button" className="danger" onClick={() => void cancelHeld(s.id)}>Cancel sale</button>
+                      </span>
+                    ) : (
+                      <span className="held-actions">
+                        <button type="button" className="primary" onClick={() => void resume(s.id)}>Resume</button>
+                        <button type="button" className="link" onClick={() => setConfirmCancel(s.id)}>Cancel</button>
+                      </span>
+                    )}
+                  </li>
+                )
+              })}
+            </ul>
+          </div>
+        )}
         <h2>Current sale</h2>
         {lines.length === 0 ? (
           <p className="muted">Tap a product to add it.</p>
@@ -265,9 +349,14 @@ export default function SaleScreen({ db, products, available, index, scaleLayout
           <button type="button" onClick={() => window.print()}>Print receipt</button>
         )}
 
-        <button type="button" className="primary finish" disabled={saving || lines.length === 0} onClick={finish}>
-          Finish sale
-        </button>
+        <div className="finish-row">
+          <button type="button" className="hold" disabled={saving || lines.length === 0} onClick={() => void hold()}>
+            Hold sale
+          </button>
+          <button type="button" className="primary finish" disabled={saving || lines.length === 0} onClick={finish}>
+            Finish sale
+          </button>
+        </div>
       </section>
 
       {receipt && <Receipt receipt={receipt} paper={paper} />}
@@ -276,7 +365,11 @@ export default function SaleScreen({ db, products, available, index, scaleLayout
         <div className="overlay" role="dialog" aria-modal aria-label="Not in stock">
           <div className="card dialog stack">
             <h2>{stockCheck.text}</h2>
-            <p>If you have it in your hand, it may not have been received yet. You can still sell it, and the owner gets a note to check the stock.</p>
+            <p>
+              {stockCheck.text.includes('held for a sale')
+                ? 'Another customer’s sale on hold is keeping it. Only sell it if there is more on the shelf. If you sell it anyway, the owner gets a note to check the stock.'
+                : 'If you have it in your hand, it may not have been received yet. You can still sell it, and the owner gets a note to check the stock.'}
+            </p>
             <div className="actions">
               <button type="button" onClick={() => setStockCheck(null)}>Don’t sell</button>
               <button

@@ -50,6 +50,7 @@ const (
 	ReqBodyCreatePromotion        = "create_promotion"
 	ReqBodyCountStock             = "count_stock"
 	ReqBodyResolveNote            = "resolve_note"
+	ReqBodyReplaceHolds           = "replace_holds"
 )
 
 const MaxSyncBodyBytes = 5 << 20

@@ -97,21 +97,36 @@ func CreateSaleMovements(ctx context.Context, db db.DBTX, transactionID uuid.UUI
 	return err
 }
 
-// TillStockLevel is how much of an item is in stock, for the till to stop selling what isn't there.
+// TillStockLevel is how much of an item is in stock, for the till to warn before selling what isn't there.
 type TillStockLevel struct {
 	SKU            string `json:"sku"`
 	QuantityOnHand int64  `json:"quantity_on_hand"`
+	// HeldElsewhere is kept back by sales on hold at other tills.
+	HeldElsewhere int64 `json:"held_elsewhere"`
 }
 
-// ListTillStockLevels returns stock on hand for every active product, never below zero.
-func ListTillStockLevels(ctx context.Context, db db.DBTX) ([]TillStockLevel, error) {
+// ListTillStockLevels returns stock on hand for every active product, never below zero, and what tills other
+// than deviceID (any till when nil) hold in sales that aren't finished.
+func ListTillStockLevels(ctx context.Context, db db.DBTX, deviceID *uuid.UUID) ([]TillStockLevel, error) {
 	rows, err := db.Query(ctx, `
-		SELECT      p.sku, GREATEST(COALESCE(s.quantity, 0), 0)
+		WITH held AS (
+		    SELECT      product_id, SUM(quantity) AS quantity
+		    FROM        till_holds
+		    WHERE       updated_at  > now() - make_interval(secs => $2)
+		        AND     device_id   IS DISTINCT FROM $1
+		    GROUP BY    product_id
+		)
+		SELECT      p.sku, GREATEST(COALESCE(s.quantity, 0), 0), COALESCE(h.quantity, 0)
 		FROM        products p
 		LEFT JOIN   stock_levels s
 		    ON      s.product_id    = p.id
+		LEFT JOIN   held h
+		    ON      h.product_id    = p.id
 		WHERE       p.is_active
-		ORDER BY    p.sku`)
+		ORDER BY    p.sku`,
+		deviceID,
+		HoldLifetime.Seconds(),
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -120,7 +135,7 @@ func ListTillStockLevels(ctx context.Context, db db.DBTX) ([]TillStockLevel, err
 	levels := []TillStockLevel{}
 	for rows.Next() {
 		var l TillStockLevel
-		if err := rows.Scan(&l.SKU, &l.QuantityOnHand); err != nil {
+		if err := rows.Scan(&l.SKU, &l.QuantityOnHand, &l.HeldElsewhere); err != nil {
 			return nil, err
 		}
 		levels = append(levels, l)

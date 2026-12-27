@@ -215,6 +215,14 @@ Each synced sale takes its lines out of stock in the same database transaction. 
 - The till warns before adding an item it shows as out of stock, or more than is left, and the cashier can sell it anyway: the goods may be in the shop but not received yet. It works this out from `GET /api/v1/stock-levels` (till or owner key: `levels` of `sku` and `quantity_on_hand`, never below zero) less its own sales that haven't synced yet, so it also works offline.
 - A synced sale is still never refused: the money was taken and the goods left. When it takes an item below zero, the server adds an `adjusted` stock change that brings it back to zero, with the reason "sold with none in stock; set to 0 until checked", and a stock note for the owner (see Stock notes).
 
+## Sales on hold
+
+A cashier can put a sale on hold to serve the next customer, then resume it or cancel it. Held sales live on the till (in IndexedDB, so they survive a restart) and their items count as taken on that till at once, even offline.
+
+- `PUT /api/v1/holds` (till key) with `holds`: every sale this till has on hold now, at most 50, each with `id` (a UUID), `held_at` and 1 to 200 `lines` of `sku` and `quantity_or_grams`. The list replaces the till's last one, so an empty list releases them all. The till sends it whenever it refreshes stock: after each sale, hold and sync, and at least hourly while online. Unknown SKUs are skipped. Answers `holds` and `items` (rows saved).
+- `GET /api/v1/stock-levels` gives each item `held_elsewhere`: what other tills hold. The till counts that as taken too. A till's holds stop counting if it hasn't sent them for 4 hours, so a till that goes offline can't keep items forever.
+- Like out of stock, a held item is a warning, not a block: the cashier can sell it anyway if there is more on the shelf.
+
 ## Stock notes and counts
 
 A stock note is a sale of an item the system showed none of. Owner only, except the staff count.
