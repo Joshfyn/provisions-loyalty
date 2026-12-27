@@ -14,7 +14,11 @@ interface Props {
   onBack: () => void
 }
 
-/** ReceiveOrder counts a delivery against its order. More than ordered is allowed and flagged for the owner. */
+/**
+ * ReceiveOrder counts a delivery against what is expected, in a table. More than expected is allowed and flagged
+ * for the owner. A shopping trip is counted once: every item needs a count (0 if none came), and any difference
+ * goes to the owner.
+ */
 export default function ReceiveOrder({ order, onDone, onBack }: Props) {
   // one key per delivery, so a resend after a dropped connection is not counted twice
   const key = useMemo(() => crypto.randomUUID(), [])
@@ -54,14 +58,24 @@ export default function ReceiveOrder({ order, onDone, onBack }: Props) {
     }
   })
 
-  const parsed = order.lines.map((l) => ({ line: l, text: counts[l.id] ?? '', quantity: parseCount(counts[l.id] ?? '', l.unit_type, l.pack_name) }))
+  // "0" means none came: it is a count, but nothing to book
+  const parsed = order.lines.map((l) => {
+    const text = counts[l.id] ?? ''
+    const quantity = text.trim() === '0' ? 0 : parseCount(text, l.unit_type, l.pack_name)
+    return { line: l, text, quantity }
+  })
   const bad = parsed.filter((p) => p.text.trim() !== '' && p.quantity === null)
-  const counted = parsed.filter((p) => p.quantity !== null)
+  const counted = parsed.filter((p) => p.quantity !== null && p.quantity > 0)
+  const missing = order.is_trip ? parsed.filter((p) => p.text.trim() === '') : []
 
   async function submit() {
     setError('')
     if (bad.length > 0) {
       setError(`Check the count for ${bad[0].line.name}.`)
+      return
+    }
+    if (missing.length > 0) {
+      setError(`Enter a count for ${missing[0].line.name}. Type 0 if none came.`)
       return
     }
     if (counted.length === 0 && unknown.length === 0) {
@@ -108,45 +122,60 @@ export default function ReceiveOrder({ order, onDone, onBack }: Props) {
         <h1>{order.supplier}</h1>
         {order.reference && <span className="muted">Ref {order.reference}</span>}
       </div>
-      <p className="hint">Count what arrived. Scan a barcode to add one, or type the count. Leave a line empty if none came.</p>
+      <p className="hint">
+        {order.is_trip
+          ? 'Count everything that came back from the market, even if it is different from what is expected. Type 0 if an item did not come. This count closes the trip, and the owner checks any difference.'
+          : 'Count what arrived. Scan a barcode to add one, or type the count. Leave a line empty if none came.'}
+      </p>
       {message && <p className="notice" role="status">{message}</p>}
 
-      <ul className="receive-lines">
-        {order.lines.map((l) => {
-          const left = outstanding(l)
-          const p = parsed.find((x) => x.line.id === l.id)!
-          const over = p.quantity !== null && p.quantity > left
-          const grams = countsInGrams(l.unit_type, l.pack_name)
-          return (
-            <li key={l.id} className={`card receive-line${flash === l.id ? ' flash' : ''}`} onAnimationEnd={() => setFlash(null)}>
-              <div className="line-head">
-                <strong>{l.name}</strong>
-                <span className="muted">
-                  Expected {describeCount(left, l.unit_type, l.pack_name)}
-                  {l.quantity_received > 0 && ` · ${describeCount(l.quantity_received, l.unit_type, l.pack_name)} already in`}
-                </span>
-              </div>
-              <div className="line-inputs">
-                <label>
-                  {grams ? 'Weight (kg)' : l.pack_name ? `Number of ${l.pack_name}` : 'Number of items'}
+      <table className="count-table">
+        <thead>
+          <tr>
+            <th>Item</th>
+            <th>Expected</th>
+            <th>Received</th>
+            <th>Expiry date</th>
+          </tr>
+        </thead>
+        <tbody>
+          {order.lines.map((l) => {
+            const left = outstanding(l)
+            const p = parsed.find((x) => x.line.id === l.id)!
+            const grams = countsInGrams(l.unit_type, l.pack_name)
+            const unit = grams ? 'kg' : l.pack_name ?? 'items'
+            const diff = p.quantity === null ? 0 : p.quantity - left
+            return (
+              <tr key={l.id} className={flash === l.id ? 'flash' : ''} onAnimationEnd={() => setFlash(null)}>
+                <td data-label="Item">
+                  <strong>{l.name}</strong>
+                  {l.quantity_received > 0 && <span className="muted"> · {describeCount(l.quantity_received, l.unit_type, l.pack_name)} already in</span>}
+                </td>
+                <td data-label="Expected">{describeCount(left, l.unit_type, l.pack_name)}</td>
+                <td data-label="Received">
                   <input
                     id={`count-${l.id}`}
+                    aria-label={`Received ${l.name} (${unit})`}
                     inputMode={grams ? 'decimal' : 'numeric'}
+                    placeholder={unit}
                     value={counts[l.id] ?? ''}
                     onChange={(e) => setCounts((c) => ({ ...c, [l.id]: e.target.value }))}
                     aria-invalid={p.text.trim() !== '' && p.quantity === null}
                   />
-                </label>
-                <label>
-                  Expiry date
-                  <input id={`expiry-${l.id}`} type="date" value={expiry[l.id] ?? ''} onChange={(e) => setExpiry((x) => ({ ...x, [l.id]: e.target.value }))} />
-                </label>
-              </div>
-              {over && <p className="warn-text">More than ordered. That's fine: the owner will check it.</p>}
-            </li>
-          )
-        })}
-      </ul>
+                  {diff > 0 && <span className="warn-text diff">Over by {describeCount(diff, l.unit_type, l.pack_name)}</span>}
+                  {diff < 0 && (order.is_trip || p.quantity === 0) && <span className="warn-text diff">Short by {describeCount(-diff, l.unit_type, l.pack_name)}</span>}
+                </td>
+                <td data-label="Expiry date">
+                  <input id={`expiry-${l.id}`} aria-label={`Expiry date for ${l.name}`} type="date" value={expiry[l.id] ?? ''} onChange={(e) => setExpiry((x) => ({ ...x, [l.id]: e.target.value }))} />
+                </td>
+              </tr>
+            )
+          })}
+        </tbody>
+      </table>
+      {parsed.some((p) => p.quantity !== null && p.quantity !== outstanding(p.line) && (order.is_trip || p.quantity > outstanding(p.line))) && (
+        <p className="notice">Some counts are different from what is expected. That's fine: save what you really counted, and the owner checks it.</p>
+      )}
 
       <UnknownList items={unknown} onRemove={(i) => setUnknown((u) => u.filter((_, j) => j !== i))} />
       <button type="button" onClick={() => setUnknownForm({})}>+ Item not in the system</button>

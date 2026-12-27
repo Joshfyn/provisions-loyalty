@@ -12,6 +12,8 @@ export interface OpenOrder {
   reference: string | null
   status: string
   ordered_at: string | null
+  // is_trip is a shopping trip: counted once, and the count closes it
+  is_trip: boolean
   lines: OrderLine[]
 }
 

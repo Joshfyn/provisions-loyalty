@@ -183,3 +183,73 @@ a.settings-link {
   -webkit-appearance: none;
   appearance: none;
 }
+
+.count-table {
+  width: 100%;
+  border-collapse: collapse;
+  background: var(--card, #fff);
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.count-table th,
+.count-table td {
+  padding: 10px 8px;
+  text-align: left;
+  border-bottom: 1px solid var(--line, #e3e5de);
+  vertical-align: top;
+}
+
+.count-table th {
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.count-table input {
+  width: 100%;
+  min-width: 80px;
+}
+
+.count-table .diff {
+  display: block;
+  font-size: 0.8rem;
+  margin-top: 4px;
+}
+
+.count-table tr.flash {
+  animation: flash 0.8s;
+}
+
+@media (max-width: 560px) {
+  .count-table thead {
+    display: none;
+  }
+
+  .count-table tr {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px 10px;
+    padding: 10px 8px;
+    border-bottom: 1px solid var(--line, #e3e5de);
+  }
+
+  .count-table td {
+    border: none;
+    padding: 0;
+  }
+
+  .count-table td:first-child {
+    grid-column: 1 / -1;
+  }
+
+  .count-table td::before {
+    content: attr(data-label);
+    display: block;
+    font-size: 0.75rem;
+    color: var(--muted);
+  }
+
+  .count-table td:first-child::before {
+    content: none;
+  }
+}

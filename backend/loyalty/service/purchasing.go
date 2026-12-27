@@ -80,6 +80,14 @@ func respondPurchaseError(c *gin.Context, err error) bool {
 		respondWithError(c, http.StatusConflict, dto.CodeItemResolved, err.Error())
 	case errors.Is(err, model.ErrUnitMismatch):
 		respondWithError(c, http.StatusConflict, dto.CodeUnitMismatch, err.Error())
+	case errors.Is(err, model.ErrTripLines):
+		respondWithError(c, http.StatusConflict, dto.CodeTripLines, err.Error())
+	case errors.Is(err, model.ErrEmptyTrip):
+		respondWithError(c, http.StatusConflict, dto.CodeEmptyTrip, err.Error())
+	case errors.Is(err, model.ErrNotTrip):
+		respondWithError(c, http.StatusConflict, dto.CodeNotTrip, err.Error())
+	case errors.Is(err, model.ErrNotSeller):
+		respondWithError(c, http.StatusBadRequest, dto.CodeNotSeller, err.Error())
 	case errors.Is(err, model.ErrNoVendor):
 		respondWithError(c, http.StatusConflict, dto.CodeNoVendor, err.Error())
 	case errors.Is(err, model.ErrFeedbackTooEarly):
@@ -150,7 +158,10 @@ func (svc *LoyaltyService) GetSuppliers(c *gin.Context) {
 func (svc *LoyaltyService) CreatePurchaseOrder(c *gin.Context) {
 	req := c.MustGet(middleware.ReqBodyCreatePurchaseOrder).(dto.CreatePurchaseOrderRequest)
 
-	po := model.PurchaseOrder{SupplierID: &req.SupplierID, Reference: req.Reference, Notes: req.Notes}
+	po := model.PurchaseOrder{Reference: req.Reference, Notes: req.Notes, IsTrip: req.IsTrip}
+	if !req.IsTrip {
+		po.SupplierID = &req.SupplierID
+	}
 	err := pgx.BeginFunc(c.Request.Context(), svc.DB, func(tx pgx.Tx) error {
 		return po.CreatePurchaseOrder(c.Request.Context(), tx, toOrderLines(req.Lines))
 	})
@@ -232,7 +243,7 @@ func (svc *LoyaltyService) SetVendorFeedback(c *gin.Context) {
 	req := c.MustGet(middleware.ReqBodyFeedback).(dto.FeedbackRequest)
 
 	po := model.PurchaseOrder{ID: uuid.FromStringOrNil(req.OrderID)}
-	err := po.SetFeedback(c.Request.Context(), svc.DB, req.Rating, req.Comment)
+	err := po.SetFeedback(c.Request.Context(), svc.DB, req.Rating, req.Comment, req.SupplierID)
 	svc.finishOrderChange(c, "SetVendorFeedback", po.ID, err)
 }
 

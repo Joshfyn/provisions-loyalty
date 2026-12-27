@@ -39,12 +39,14 @@ type ReceivingLine struct {
 
 // ReceivingOrder is an order waiting for its delivery, as staff see it.
 type ReceivingOrder struct {
-	ID        uuid.UUID       `json:"id"`
-	Supplier  string          `json:"supplier"`
-	Reference *string         `json:"reference"`
-	Status    string          `json:"status"`
-	OrderedAt *time.Time      `json:"ordered_at"`
-	Lines     []ReceivingLine `json:"lines"`
+	ID        uuid.UUID  `json:"id"`
+	Supplier  string     `json:"supplier"`
+	Reference *string    `json:"reference"`
+	Status    string     `json:"status"`
+	OrderedAt *time.Time `json:"ordered_at"`
+	// IsTrip is a shopping trip: counted once, and the count closes it.
+	IsTrip bool            `json:"is_trip"`
+	Lines  []ReceivingLine `json:"lines"`
 }
 
 // SupplierName is a supplier as staff pick it.
@@ -94,19 +96,22 @@ type LineCost struct {
 // DeliveryToCheck is a delivery flagged for the owner, with who received it and its unknown items.
 type DeliveryToCheck struct {
 	PurchaseOrder
-	ReceivedBy   string        `json:"received_by"`
-	OverReceived []int64       `json:"over_received_line_ids"`
+	ReceivedBy   string  `json:"received_by"`
+	OverReceived []int64 `json:"over_received_line_ids"`
+	// ShortLineIDs are trip lines counted at less than expected.
+	ShortLineIDs []int64       `json:"short_line_ids"`
 	UnknownItems []UnknownItem `json:"unknown_items"`
 }
 
-// ListOpenOrders lists orders sent to suppliers and not fully received, oldest first, without costs.
+// ListOpenOrders lists orders sent to vendors, and shopping trips ready to receive, not fully received yet,
+// oldest first, without costs.
 func ListOpenOrders(ctx context.Context, db db.DBTX) ([]ReceivingOrder, error) {
 	rows, err := db.Query(ctx, `
-		SELECT      po.id, s.name, po.reference, po.status, po.ordered_at,
+		SELECT      po.id, COALESCE(s.name, 'Shopping trip'), po.reference, po.status, po.ordered_at, po.is_trip,
 		            l.id, p.sku, p.name, p.unit_type, ps.name, l.pack_quantity,
 		            l.quantity_ordered, l.quantity_received
 		FROM        purchase_orders po
-		INNER JOIN  suppliers s
+		LEFT JOIN   suppliers s
 		    ON      s.id                    = po.supplier_id
 		INNER JOIN  purchase_order_lines l
 		    ON      l.purchase_order_id     = po.id
@@ -125,7 +130,7 @@ func ListOpenOrders(ctx context.Context, db db.DBTX) ([]ReceivingOrder, error) {
 	for rows.Next() {
 		var o ReceivingOrder
 		var l ReceivingLine
-		err := rows.Scan(&o.ID, &o.Supplier, &o.Reference, &o.Status, &o.OrderedAt,
+		err := rows.Scan(&o.ID, &o.Supplier, &o.Reference, &o.Status, &o.OrderedAt, &o.IsTrip,
 			&l.ID, &l.SKU, &l.Name, &l.UnitType, &l.PackName, &l.PackQuantity, &l.QuantityOrdered, &l.QuantityReceived)
 		if err != nil {
 			return nil, err
@@ -346,10 +351,14 @@ func ListDeliveriesToCheck(ctx context.Context, db db.DBTX) ([]DeliveryToCheck, 
 			return nil, err
 		}
 		d.OverReceived = []int64{}
+		d.ShortLineIDs = []int64{}
 		if !d.Unplanned {
 			for _, l := range d.Lines {
-				if l.QuantityReceived > l.QuantityOrdered {
+				switch {
+				case l.QuantityReceived > l.QuantityOrdered:
 					d.OverReceived = append(d.OverReceived, l.ID)
+				case d.IsTrip && l.QuantityReceived < l.QuantityOrdered:
+					d.ShortLineIDs = append(d.ShortLineIDs, l.ID)
 				}
 			}
 		}
@@ -538,7 +547,7 @@ func (po *PurchaseOrder) ConfirmReview(ctx context.Context, db db.DBTX) error {
 	}
 	var open int
 	err := db.QueryRow(ctx, `
-		SELECT  (SELECT COUNT(*) FROM purchase_order_lines WHERE purchase_order_id = $1 AND unit_cost_kobo IS NULL)
+		SELECT  (SELECT COUNT(*) FROM purchase_order_lines WHERE purchase_order_id = $1 AND unit_cost_kobo IS NULL AND quantity_received > 0)
 		      + (SELECT COUNT(*) FROM unknown_delivery_items WHERE purchase_order_id = $1 AND status = 'pending')`,
 		po.ID,
 	).Scan(&open)

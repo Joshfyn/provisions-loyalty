@@ -125,8 +125,18 @@ export function NotesCard({ orderID, notes, onChanged }: { orderID: string; note
   )
 }
 
-/** FeedbackForm lets the owner rate the vendor for this inbound, 1 to 5 stars, with a comment. */
-export function FeedbackForm({ orderID, feedback, onChanged }: { orderID: string; feedback: Feedback | null; onChanged: () => void }) {
+/** FeedbackForm lets the owner rate the vendor for this inbound, 1 to 5 stars, with a comment. On a trip it rates one seller. */
+export function FeedbackForm({
+  orderID,
+  feedback,
+  onChanged,
+  seller,
+}: {
+  orderID: string
+  feedback: Feedback | null
+  onChanged: () => void
+  seller?: { id: number; name: string }
+}) {
   const [rating, setRating] = useState(feedback?.rating ?? 0)
   const [comment, setComment] = useState(feedback?.comment ?? '')
   const [error, setError] = useState('')
@@ -138,7 +148,7 @@ export function FeedbackForm({ orderID, feedback, onChanged }: { orderID: string
     }
     setError('')
     try {
-      await ownerFetch(`/api/v1/purchase-orders/${orderID}/feedback`, { method: 'PUT', body: JSON.stringify({ rating, comment }) })
+      await ownerFetch(`/api/v1/purchase-orders/${orderID}/feedback`, { method: 'PUT', body: JSON.stringify({ rating, comment, ...(seller ? { supplier_id: seller.id } : {}) }) })
       onChanged()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not save the feedback.')
@@ -146,9 +156,9 @@ export function FeedbackForm({ orderID, feedback, onChanged }: { orderID: string
   }
 
   return (
-    <section className="stack" aria-label="Feedback for the vendor">
-      <h3>Feedback for the vendor</h3>
-      <p className="hint">How did the vendor do on this inbound? On time, right amounts, good quality?</p>
+    <section className="stack" aria-label={seller ? `Feedback for ${seller.name}` : 'Feedback for the vendor'}>
+      {!seller && <h3>Feedback for the vendor</h3>}
+      {!seller && <p className="hint">How did the vendor do on this inbound? On time, right amounts, good quality?</p>}
       <div className="star-pick" role="radiogroup" aria-label="Rating">
         {[1, 2, 3, 4, 5].map((n) => (
           <button key={n} type="button" role="radio" aria-checked={rating === n} aria-label={`${n} star${n === 1 ? '' : 's'}`} className={n <= rating ? 'on' : ''} onClick={() => setRating(n)}>
@@ -165,6 +175,41 @@ export function FeedbackForm({ orderID, feedback, onChanged }: { orderID: string
       <div className="actions">
         <button type="button" className="primary" onClick={() => void save()}>{feedback ? 'Update feedback' : 'Save feedback'}</button>
       </div>
+    </section>
+  )
+}
+
+/** TripSeller is a vendor who sold items on a shopping trip. */
+export interface TripSeller {
+  supplier_id: number
+  name: string
+  phone_number: string | null
+  email: string | null
+  feedback: Feedback | null
+}
+
+/** TripSellers shows each seller on a trip, how to reach them, and a rating for each. */
+export function TripSellers({ orderID, sellers, canRate, onChanged }: { orderID: string; sellers: TripSeller[]; canRate: boolean; onChanged: () => void }) {
+  if (sellers.length === 0) {
+    return <p className="muted">No sellers were named on this trip.</p>
+  }
+  return (
+    <section className="stack" aria-label="Sellers">
+      <h3>Sellers on this trip</h3>
+      {sellers.map((s) => (
+        <div key={s.supplier_id} className="link-box stack vendor">
+          <div className="line-head">
+            <strong>{s.name}</strong>
+            <span className="vendor-contact">
+              {s.phone_number && <a href={`tel:${s.phone_number}`}>{s.phone_number}</a>}
+              {s.email && <a href={`mailto:${s.email}`}>{s.email}</a>}
+            </span>
+          </div>
+          {canRate && (
+            <FeedbackForm key={`fb-${s.supplier_id}-${s.feedback?.updated_at ?? ''}`} orderID={orderID} feedback={s.feedback} onChanged={onChanged} seller={{ id: s.supplier_id, name: s.name }} />
+          )}
+        </div>
+      ))}
     </section>
   )
 }

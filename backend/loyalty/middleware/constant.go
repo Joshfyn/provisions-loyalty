@@ -54,6 +54,9 @@ const (
 	ReqBodyUpdateSupplier         = "update_supplier"
 	ReqBodyOrderNotes             = "order_notes"
 	ReqBodyFeedback               = "feedback"
+	ReqBodyAddTripLine            = "add_trip_line"
+	ReqBodySetTripLine            = "set_trip_line"
+	ReqBodyTripLine               = "trip_line"
 )
 
 const MaxSyncBodyBytes = 5 << 20

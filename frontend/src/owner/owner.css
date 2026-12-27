@@ -471,3 +471,45 @@ textarea {
   font: inherit;
   padding: 8px 10px;
 }
+
+.trip-lines {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+
+.trip-line {
+  border: 1px solid var(--line, #e3e5de);
+  border-radius: 12px;
+  padding: 12px;
+  display: grid;
+  gap: 6px;
+}
+
+.trip-line p {
+  margin: 0;
+}
+
+.trip-line.bought {
+  background: #f1f8f1;
+}
+
+.trip-line.not_found {
+  opacity: 0.65;
+}
+
+.trip-summary {
+  font-size: 1.05rem;
+  margin: 0;
+}
+
+.actions.left {
+  justify-content: flex-start;
+}
+
+.buy-form {
+  border-top: 1px dashed var(--line, #e3e5de);
+  padding-top: 8px;
+}

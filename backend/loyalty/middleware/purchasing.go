@@ -61,6 +61,10 @@ func ValidateCreatePurchaseOrderRequest(c *gin.Context) {
 		abortValidation(c, "supplier_id and at least one line with sku and quantity_ordered are required")
 		return
 	}
+	if !req.IsTrip && req.SupplierID == 0 {
+		abortValidation(c, "supplier_id is required, unless is_trip is true")
+		return
+	}
 
 	c.Set(ReqBodyCreatePurchaseOrder, req)
 	c.Next()
@@ -203,5 +207,72 @@ func ValidateFeedbackRequest(c *gin.Context) {
 	}
 
 	c.Set(ReqBodyFeedback, req)
+	c.Next()
+}
+
+// tripLineParam reads the order and line IDs of a shopping list line from the path.
+func tripLineParam(c *gin.Context) (dto.TripLineParams, bool) {
+	id, ok := orderIDParam(c)
+	if !ok {
+		return dto.TripLineParams{}, false
+	}
+	lineID, err := strconv.ParseInt(c.Param("line_id"), 10, 64)
+	if err != nil || lineID <= 0 {
+		c.AbortWithStatusJSON(http.StatusNotFound, dto.ErrorResponse{Error: dto.CodeNotFound, Message: "line not found"})
+		return dto.TripLineParams{}, false
+	}
+	return dto.TripLineParams{OrderID: id, LineID: lineID}, true
+}
+
+// ValidateAddTripLineRequest binds an item added to a shopping list, planned or bought.
+func ValidateAddTripLineRequest(c *gin.Context) {
+	req := dto.AddTripLineRequest{}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		abortValidation(c, "client_key and sku are required; bought needs quantity above 0 and paid_kobo")
+		return
+	}
+	if (req.PlannedQuantity == nil) == (req.Bought == nil) {
+		abortValidation(c, "give planned_quantity for an item to buy, or bought for one already bought")
+		return
+	}
+	id, ok := orderIDParam(c)
+	if !ok {
+		return
+	}
+	req.OrderID = id
+
+	c.Set(ReqBodyAddTripLine, req)
+	c.Next()
+}
+
+// ValidateSetTripLineRequest binds a shopping list tick: bought needs what was bought.
+func ValidateSetTripLineRequest(c *gin.Context) {
+	req := dto.SetTripLineRequest{}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		abortValidation(c, "state is bought, not_found or to_buy; bought needs quantity above 0 and paid_kobo")
+		return
+	}
+	if req.State == "bought" && req.Bought == nil {
+		abortValidation(c, "bought needs quantity and paid_kobo")
+		return
+	}
+	params, ok := tripLineParam(c)
+	if !ok {
+		return
+	}
+	req.OrderID, req.LineID = params.OrderID, params.LineID
+
+	c.Set(ReqBodySetTripLine, req)
+	c.Next()
+}
+
+// ValidateTripLineParam binds a shopping list line named in the path.
+func ValidateTripLineParam(c *gin.Context) {
+	params, ok := tripLineParam(c)
+	if !ok {
+		return
+	}
+
+	c.Set(ReqBodyTripLine, params)
 	c.Next()
 }

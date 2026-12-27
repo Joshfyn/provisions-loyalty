@@ -6,12 +6,14 @@ import type { FoundProduct } from './types'
 interface Props {
   onPick: (product: FoundProduct) => void
   label?: string
+  // search replaces the server search, such as one that also works offline
+  search?: (query: string) => Promise<FoundProduct[]>
 }
 
 const TYPING_PAUSE_MS = 250
 
 /** ProductSearch shows matching products as you type a name, SKU or barcode, and hands back the one picked. */
-export default function ProductSearch({ onPick, label = 'Find a product' }: Props) {
+export default function ProductSearch({ onPick, label = 'Find a product', search = searchProducts }: Props) {
   const [query, setQuery] = useState('')
   const [results, setResults] = useState<FoundProduct[] | null>(null)
   const [error, setError] = useState('')
@@ -27,7 +29,7 @@ export default function ProductSearch({ onPick, label = 'Find a product' }: Prop
     const id = ++latest.current
     const timer = setTimeout(async () => {
       try {
-        const found = await searchProducts(text)
+        const found = await search(text)
         if (id === latest.current) {
           setResults(found)
           setError('')
@@ -39,7 +41,7 @@ export default function ProductSearch({ onPick, label = 'Find a product' }: Prop
       }
     }, TYPING_PAUSE_MS)
     return () => clearTimeout(timer)
-  }, [query])
+  }, [query, search])
 
   function pick(p: FoundProduct) {
     onPick(p)

@@ -77,7 +77,7 @@ export default function ReceiveApp() {
             {orders.map((o) => (
               <li key={o.id}>
                 <button type="button" className="order-button" onClick={() => setView({ kind: 'order', order: o })}>
-                  <strong>{o.supplier}</strong>
+                  <strong>{o.supplier}{o.is_trip && ' · from the market'}</strong>
                   <span className="muted">
                     {o.lines.length} {o.lines.length === 1 ? 'item' : 'items'}
                     {o.reference && ` · Ref ${o.reference}`}

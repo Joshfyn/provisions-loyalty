@@ -36,6 +36,8 @@ interface Delivery {
   created_at: string
   received_by: string
   receipts: { by: string; at: string }[]
+  short_line_ids: number[]
+  is_trip: boolean
   over_received_line_ids: number[]
   lines: DeliveryLine[]
   unknown_items: UnknownItem[]
@@ -59,7 +61,8 @@ function DeliveryCard({ delivery, onChanged }: { delivery: Delivery; onChanged: 
   const [busy, setBusy] = useState(false)
 
   const base = `/api/v1/deliveries/${delivery.id}`
-  const missing = delivery.lines.filter((l) => l.unit_cost_kobo === null)
+  // a line nothing arrived for needs no cost
+  const missing = delivery.lines.filter((l) => l.unit_cost_kobo === null && l.quantity_received > 0)
   const pending = delivery.unknown_items.filter((i) => i.status === 'pending')
 
   async function run(action: () => Promise<unknown>) {
@@ -102,7 +105,7 @@ function DeliveryCard({ delivery, onChanged }: { delivery: Delivery; onChanged: 
   return (
     <section className="card stack">
       <div className="line-head">
-        <h2>{delivery.supplier || 'No supplier: bought by the owner'}</h2>
+        <h2>{delivery.is_trip ? 'Shopping trip' : delivery.supplier || 'No supplier: bought by the owner'}</h2>
         <span className="muted">
           Received by {delivery.received_by}, {whenAt(delivery.receipts.at(-1)?.at ?? delivery.created_at)}
           {delivery.reference && ` · Ref ${delivery.reference}`}
@@ -110,7 +113,8 @@ function DeliveryCard({ delivery, onChanged }: { delivery: Delivery; onChanged: 
       </div>
       <div className="badges">
         {delivery.unplanned && <span className="badge">No order</span>}
-        {delivery.over_received_line_ids.length > 0 && <span className="badge">More than ordered</span>}
+        {delivery.over_received_line_ids.length > 0 && <span className="badge">More than expected</span>}
+        {delivery.short_line_ids.length > 0 && <span className="badge">Less than expected</span>}
         {pending.length > 0 && <span className="badge">{pending.length} not in the system</span>}
         {missing.length > 0 && <span className="badge">{missing.length} without cost</span>}
       </div>
@@ -122,11 +126,18 @@ function DeliveryCard({ delivery, onChanged }: { delivery: Delivery; onChanged: 
               {l.name}
               <span className="muted">
                 {' · '}received {describeCount(l.quantity_received, l.unit_type, l.pack_name)}
-                {!delivery.unplanned && ` of ${describeCount(l.quantity_ordered, l.unit_type, l.pack_name)} ordered`}
+                {!delivery.unplanned && ` of ${describeCount(l.quantity_ordered, l.unit_type, l.pack_name)} ${delivery.is_trip ? 'bought' : 'ordered'}`}
               </span>
-              {delivery.over_received_line_ids.includes(l.id) && <span className="warn-text"> · over</span>}
+              {delivery.over_received_line_ids.includes(l.id) && (
+                <span className="warn-text"> · over by {describeCount(l.quantity_received - l.quantity_ordered, l.unit_type, l.pack_name)}</span>
+              )}
+              {delivery.short_line_ids.includes(l.id) && (
+                <span className="warn-text"> · short by {describeCount(l.quantity_ordered - l.quantity_received, l.unit_type, l.pack_name)}</span>
+              )}
             </span>
-            {l.unit_cost_kobo === null ? (
+            {l.unit_cost_kobo === null && l.quantity_received === 0 ? (
+              <span className="muted">None came</span>
+            ) : l.unit_cost_kobo === null ? (
               <label className="cost-input">
                 <span className="muted">Total paid (₦)</span>
                 <input inputMode="decimal" aria-label={`Total paid for ${l.name}`} value={costs[l.id] ?? ''} onChange={(e) => setCosts((c) => ({ ...c, [l.id]: e.target.value }))} />
@@ -198,6 +209,9 @@ function DeliveryCard({ delivery, onChanged }: { delivery: Delivery; onChanged: 
         </button>
       </div>
       {(missing.length > 0 || pending.length > 0) && <p className="hint">Enter every cost and deal with every unknown item to confirm.</p>}
+      {(delivery.short_line_ids.length > 0 || delivery.over_received_line_ids.length > 0) && (
+        <p className="hint">The staff count is already in stock. Confirming accepts it. If a count looks wrong, ask {delivery.received_by}, then count the shelf on the product page.</p>
+      )}
     </section>
   )
 }

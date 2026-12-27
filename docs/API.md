@@ -215,6 +215,23 @@ Each synced sale takes its lines out of stock in the same database transaction. 
 - The till warns before adding an item it shows as out of stock, or more than is left, and the cashier can sell it anyway: the goods may be in the shop but not received yet. It works this out from `GET /api/v1/stock-levels` (till or owner key: `levels` of `sku` and `quantity_on_hand`, never below zero) less its own sales that haven't synced yet, so it also works offline.
 - A synced sale is still never refused: the money was taken and the goods left. When it takes an item below zero, the server adds an `adjusted` stock change that brings it back to zero, with the reason "sold with none in stock; set to 0 until checked", and a stock note for the owner (see Stock notes).
 
+## Shopping trips
+
+A shopping trip is an inbound the owner buys at the market from any number of sellers. It goes through three stages: shopping list (`draft`), ready to receive (`ordered`), and received. Owner only, except the staff count.
+
+- `POST /api/v1/purchase-orders` with `is_trip: true`, no `supplier_id`, and `lines` of `sku`, optional `pack_name` and `quantity_ordered` (roughly how much to buy) starts a list. Prices are left empty. Orders and lines now have `is_trip`; trip lines have `planned_quantity`, `paid_kobo`, `supplier_id` and `seller` (the seller's name), `bought_at` and `not_found`.
+- `PUT /api/v1/purchase-orders/:id/trip-lines/:line_id` ticks an item, with `state`:
+  - `bought` and `bought: {quantity, paid_kobo, supplier_id?}`: what was really bought, the total paid for all of it, and the seller. The amount bought replaces the plan, and `unit_cost_kobo` is worked out from the total, rounded half up to the kobo.
+  - `not_found`: left out when the list goes to receiving.
+  - `to_buy`: back to the plan.
+- `POST /api/v1/purchase-orders/:id/trip-lines` adds an item with a `client_key` (a UUID made on the phone), `sku`, optional `pack_name`, and either `planned_quantity` or `bought`. The same `client_key` again adds nothing, so the phone can resend after a lost reply.
+- `DELETE /api/v1/purchase-orders/:id/trip-lines/:line_id` takes an item off the list.
+- These only work on a trip still being shopped (`409 not_trip` or `409 order_not_editable`). `PUT .../lines` doesn't work on a trip (`409 trip_lines`).
+- `POST /api/v1/purchase-orders/:id/order` sends it to receiving. Items not found are dropped. Items not ticked go at the planned amount with no price. Nothing left is `409 empty_trip`.
+- Staff count a trip once, on the receiving screen. That count closes it (`received`), and more than expected is allowed. If any count differs from what was expected, or an item that arrived has no price, the trip goes to the owner's deliveries to check, with `short_line_ids` and `over_received_line_ids`. A line nothing arrived for needs no price.
+- The owner's page asks for prices as a total paid and saves the changes on the phone when there is no connection, sending them in order when it is back online. It keeps a copy of the product list on the phone so items can be found offline.
+- `PUT /api/v1/purchase-orders/:id/feedback` on a trip needs `supplier_id`, one of its sellers (`400 not_seller` otherwise). The trip has `sellers`: each seller's contact and this trip's `feedback`.
+
 ## Sales on hold
 
 A cashier can put a sale on hold to serve the next customer, then resume it or cancel it. Held sales live on the till (in IndexedDB, so they survive a restart) and their items count as taken on that till at once, even offline.

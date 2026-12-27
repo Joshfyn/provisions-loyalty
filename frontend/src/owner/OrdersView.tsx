@@ -5,7 +5,8 @@ import { costUnit, countsInGrams, describeCount, parseCount, parseNaira, unitCos
 import ProductSearch from '../receive/ProductSearch'
 import type { FoundProduct } from '../receive/types'
 import { ownerFetch } from './api'
-import { FeedbackForm, NotesCard, VendorCard, type Feedback, type Vendor } from './InboundExtras'
+import { FeedbackForm, NotesCard, TripSellers, VendorCard, type Feedback, type TripSeller, type Vendor } from './InboundExtras'
+import TripView, { TripNew } from './TripView'
 
 type Group = 'draft' | 'open' | 'done' | 'cancelled'
 
@@ -18,6 +19,7 @@ interface OrderSummary {
   ordered_at: string | null
   received_at: string | null
   received_by: string | null
+  is_trip: boolean
   line_count: number
   total_cost_kobo: number
 }
@@ -31,6 +33,8 @@ interface OrderLine {
   quantity_ordered: number
   quantity_received: number
   unit_cost_kobo: number | null
+  seller: string | null
+  paid_kobo: number | null
 }
 
 interface Order {
@@ -45,6 +49,8 @@ interface Order {
   notes: string | null
   vendor: Vendor | null
   feedback: Feedback | null
+  is_trip: boolean
+  sellers?: TripSeller[]
 }
 
 interface Supplier {
@@ -67,12 +73,21 @@ interface Row {
 
 const GROUPS: { key: Group; label: string }[] = [
   { key: 'open', label: 'Waiting for delivery' },
-  { key: 'draft', label: 'Drafts' },
+  { key: 'draft', label: 'Drafts and shopping lists' },
   { key: 'done', label: 'Received' },
   { key: 'cancelled', label: 'Cancelled' },
 ]
 
 const STATUS: Record<string, string> = { draft: 'Draft', ordered: 'Sent', part_received: 'Part received', received: 'Received', cancelled: 'Cancelled' }
+
+// TRIP_STATUS names a shopping trip's stages
+const TRIP_STATUS: Record<string, string> = { draft: 'Shopping', ordered: 'Ready to receive', received: 'Received', cancelled: 'Cancelled' }
+
+/** linePaid is what a line cost in all: what was paid for a trip line, otherwise the amount times the cost. */
+function linePaid(l: OrderLine): number | null {
+  if (l.paid_kobo !== null) return l.paid_kobo
+  return l.unit_cost_kobo === null ? null : lineCost(l.unit_type, l.pack_name, l.quantity_ordered, l.unit_cost_kobo)
+}
 
 function day(iso: string): string {
   return new Date(iso).toLocaleDateString('en-NG', { day: 'numeric', month: 'short', year: 'numeric' })
@@ -425,7 +440,7 @@ function OrderDetail({ id, onBack, onEdit }: { id: string; onBack: () => void; o
   useEffect(() => load(), [load])
 
   const total = useMemo(
-    () => order?.lines.reduce((sum, l) => sum + (l.unit_cost_kobo === null ? 0 : lineCost(l.unit_type, l.pack_name, l.quantity_ordered, l.unit_cost_kobo)), 0) ?? 0,
+    () => order?.lines.reduce((sum, l) => sum + (linePaid(l) ?? 0), 0) ?? 0,
     [order],
   )
 
@@ -455,8 +470,8 @@ function OrderDetail({ id, onBack, onEdit }: { id: string; onBack: () => void; o
     <section className="card stack">
       <div className="title-row">
         <button type="button" className="link" onClick={onBack}>← Inbound</button>
-        <h2>{order.supplier}</h2>
-        <span className={`status-pill ${order.status === 'received' ? 'ok' : order.status === 'cancelled' ? 'out' : 'low'}`}>{STATUS[order.status] ?? order.status}</span>
+        <h2>{order.is_trip ? 'Shopping trip' : order.supplier}</h2>
+        <span className={`status-pill ${order.status === 'received' ? 'ok' : order.status === 'cancelled' ? 'out' : 'low'}`}>{(order.is_trip ? TRIP_STATUS : STATUS)[order.status] ?? order.status}</span>
       </div>
       <p className="muted">
         Made {day(order.created_at)}
@@ -474,6 +489,7 @@ function OrderDetail({ id, onBack, onEdit }: { id: string; onBack: () => void; o
         <thead>
           <tr>
             <th>Item</th>
+            {order.is_trip && <th>Seller</th>}
             <th>Amount</th>
             {order.status !== 'draft' && <th>Received</th>}
             <th>Cost price</th>
@@ -484,10 +500,11 @@ function OrderDetail({ id, onBack, onEdit }: { id: string; onBack: () => void; o
           {order.lines.map((l) => (
             <tr key={l.id}>
               <td>{l.name}</td>
+              {order.is_trip && <td>{l.seller ?? <span className="muted">Not named</span>}</td>}
               <td>{describeCount(l.quantity_ordered, l.unit_type, l.pack_name)}</td>
               {order.status !== 'draft' && <td>{describeCount(l.quantity_received, l.unit_type, l.pack_name)}</td>}
               <td>{l.unit_cost_kobo === null ? '' : `${formatNaira(l.unit_cost_kobo)} per ${costUnit(l.unit_type, l.pack_name)}`}</td>
-              <td>{l.unit_cost_kobo === null ? '' : formatNaira(lineCost(l.unit_type, l.pack_name, l.quantity_ordered, l.unit_cost_kobo))}</td>
+              <td>{linePaid(l) === null ? <span className="muted">Not priced yet</span> : formatNaira(linePaid(l) ?? 0)}</td>
             </tr>
           ))}
         </tbody>
@@ -506,6 +523,7 @@ function OrderDetail({ id, onBack, onEdit }: { id: string; onBack: () => void; o
       )}
       {(order.status === 'ordered' || order.status === 'part_received') && <p className="hint">Staff receive this inbound on the receiving screen when it arrives.</p>}
       <NotesCard orderID={order.id} notes={order.notes} onChanged={load} />
+      {order.is_trip && <TripSellers orderID={order.id} sellers={order.sellers ?? []} canRate={order.status !== 'draft'} onChanged={load} />}
       {order.status !== 'draft' && order.supplier_id !== null && (
         <FeedbackForm key={`fb-${order.feedback?.updated_at ?? ''}`} orderID={order.id} feedback={order.feedback} onChanged={load} />
       )}
@@ -531,7 +549,9 @@ function OrderDetail({ id, onBack, onEdit }: { id: string; onBack: () => void; o
 export default function OrdersView() {
   const [group, setGroup] = useState<Group>('open')
   const [orders, setOrders] = useState<OrderSummary[] | null>(null)
-  const [view, setView] = useState<{ kind: 'list' } | { kind: 'new' } | { kind: 'edit'; order: Order } | { kind: 'detail'; id: string }>({ kind: 'list' })
+  const [view, setView] = useState<
+    { kind: 'list' } | { kind: 'new' } | { kind: 'trip-new' } | { kind: 'trip'; id: string } | { kind: 'edit'; order: Order } | { kind: 'detail'; id: string }
+  >({ kind: 'list' })
   const [error, setError] = useState('')
 
   const load = useCallback(async (g: Group) => {
@@ -554,6 +574,20 @@ export default function OrdersView() {
       </main>
     )
   }
+  if (view.kind === 'trip-new') {
+    return (
+      <main className="owner-pad dashboard">
+        <TripNew onCancel={() => setView({ kind: 'list' })} onCreated={(id) => setView({ kind: 'trip', id })} />
+      </main>
+    )
+  }
+  if (view.kind === 'trip') {
+    return (
+      <main className="owner-pad dashboard">
+        <TripView id={view.id} onBack={() => setView({ kind: 'list' })} onSent={() => setView({ kind: 'detail', id: view.id })} />
+      </main>
+    )
+  }
   if (view.kind === 'detail') {
     return (
       <main className="owner-pad dashboard">
@@ -565,7 +599,8 @@ export default function OrdersView() {
   return (
     <main className="owner-pad dashboard">
       <div className="actions">
-        <button type="button" className="primary" onClick={() => setView({ kind: 'new' })}>+ New inbound</button>
+        <button type="button" className="primary" onClick={() => setView({ kind: 'trip-new' })}>+ New shopping list</button>
+        <button type="button" onClick={() => setView({ kind: 'new' })}>+ Order from a vendor</button>
       </div>
       <section className="card stack">
         <div className="choice" role="group" aria-label="Show">
@@ -579,7 +614,7 @@ export default function OrdersView() {
           <ul className="stock-list" aria-label="Inbound">
             {orders.map((o) => (
               <li key={o.id}>
-                <button type="button" onClick={() => setView({ kind: 'detail', id: o.id })}>
+                <button type="button" onClick={() => setView(o.is_trip && o.status === 'draft' ? { kind: 'trip', id: o.id } : { kind: 'detail', id: o.id })}>
                   <span className="stock-name">
                     <strong>{o.supplier}</strong>
                     <span className="muted">
@@ -588,7 +623,7 @@ export default function OrdersView() {
                       {o.received_by && ` · received by ${o.received_by}`}
                     </span>
                   </span>
-                  <span className="stock-qty"><span className={`status-pill ${o.status === 'received' ? 'ok' : o.status === 'cancelled' ? 'out' : 'low'}`}>{STATUS[o.status] ?? o.status}</span></span>
+                  <span className="stock-qty"><span className={`status-pill ${o.status === 'received' ? 'ok' : o.status === 'cancelled' ? 'out' : 'low'}`}>{(o.is_trip ? TRIP_STATUS : STATUS)[o.status] ?? o.status}</span></span>
                   <span className="stock-value">{formatNaira(o.total_cost_kobo)}</span>
                 </button>
               </li>

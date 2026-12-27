@@ -56,7 +56,14 @@ type PurchaseOrderLine struct {
 	QuantityOrdered  int64            `json:"quantity_ordered"`
 	UnitCostKobo     *int64           `json:"unit_cost_kobo"`
 	QuantityReceived int64            `json:"quantity_received"`
-	QuantityReturned int64            `json:"quantity_returned"`
+	// Trip lines only: the seller, what was planned, what was paid for the whole line, and when it was ticked off.
+	SupplierID       *int64     `json:"supplier_id"`
+	Seller           *string    `json:"seller"`
+	PlannedQuantity  *int64     `json:"planned_quantity"`
+	PaidKobo         *int64     `json:"paid_kobo"`
+	BoughtAt         *time.Time `json:"bought_at"`
+	NotFound         bool       `json:"not_found"`
+	QuantityReturned int64      `json:"quantity_returned"`
 	// Loose is true when the line is not in packs, so a weighed line counts grams.
 	Loose bool `json:"-"`
 }
@@ -65,11 +72,13 @@ type PurchaseOrderLine struct {
 type PurchaseOrder struct {
 	ID uuid.UUID `json:"id"`
 	// SupplierID is nil for a delivery with no order and no supplier, such as stock bought at a market.
-	SupplierID  *int64              `json:"supplier_id"`
-	Supplier    string              `json:"supplier"`
-	Status      string              `json:"status"`
-	Reference   *string             `json:"reference"`
-	Unplanned   bool                `json:"unplanned"`
+	SupplierID *int64  `json:"supplier_id"`
+	Supplier   string  `json:"supplier"`
+	Status     string  `json:"status"`
+	Reference  *string `json:"reference"`
+	Unplanned  bool    `json:"unplanned"`
+	// IsTrip is a shopping trip: a list bought at the market from any number of sellers.
+	IsTrip      bool                `json:"is_trip"`
 	NeedsReview bool                `json:"needs_review"`
 	CreatedAt   time.Time           `json:"created_at"`
 	OrderedAt   *time.Time          `json:"ordered_at"`
@@ -81,6 +90,8 @@ type PurchaseOrder struct {
 	Vendor *Vendor `json:"vendor"`
 	// Feedback is the owner's rating of the vendor for this inbound, if given.
 	Feedback *Feedback `json:"feedback"`
+	// Sellers are a trip's vendors, named per item.
+	Sellers []TripSeller `json:"sellers,omitempty"`
 }
 
 // Receipt is one time stock arrived against an order, and who booked it.
@@ -168,17 +179,22 @@ func (s *Supplier) GetSuppliers(ctx context.Context, db db.DBTX) ([]Supplier, er
 // CreatePurchaseOrder saves a draft order with its lines.
 func (po *PurchaseOrder) CreatePurchaseOrder(ctx context.Context, db db.DBTX, lines []NewOrderLine) error {
 	err := db.QueryRow(ctx, `
-		INSERT INTO purchase_orders (supplier_id, reference, notes)
-		VALUES      ($1, $2, $3)
+		INSERT INTO purchase_orders (supplier_id, reference, notes, is_trip)
+		VALUES      ($1, $2, $3, $4)
 		RETURNING   id`,
 		po.SupplierID,
 		po.Reference,
 		po.Notes,
+		po.IsTrip,
 	).Scan(&po.ID)
 	if err != nil {
 		return err
 	}
-	_, err = po.insertLines(ctx, db, lines)
+	if _, err = po.insertLines(ctx, db, lines); err != nil || !po.IsTrip {
+		return err
+	}
+	// a shopping list only plans amounts; costs come when items are bought
+	_, err = db.Exec(ctx, "UPDATE purchase_order_lines SET planned_quantity = quantity_ordered, unit_cost_kobo = NULL WHERE purchase_order_id = $1", po.ID)
 	return err
 }
 
@@ -190,6 +206,9 @@ func (po *PurchaseOrder) ReplaceLines(ctx context.Context, db db.DBTX, lines []N
 	if po.Status != "draft" {
 		return ErrOrderNotEditable
 	}
+	if po.IsTrip {
+		return ErrTripLines
+	}
 	if _, err := db.Exec(ctx, "DELETE FROM purchase_order_lines WHERE purchase_order_id = $1", po.ID); err != nil {
 		return err
 	}
@@ -197,13 +216,35 @@ func (po *PurchaseOrder) ReplaceLines(ctx context.Context, db db.DBTX, lines []N
 	return err
 }
 
-// MarkOrdered moves a draft order to ordered.
+// MarkOrdered moves a draft order to ordered: sent to the vendor, or for a trip, ready to receive. A trip drops
+// the items marked not found; items not ticked off are expected at the amount planned, with no cost yet.
 func (po *PurchaseOrder) MarkOrdered(ctx context.Context, db db.DBTX) error {
 	if err := po.lockStatus(ctx, db); err != nil {
 		return err
 	}
 	if po.Status != "draft" {
 		return ErrOrderNotEditable
+	}
+	if po.IsTrip {
+		var left int
+		err := db.QueryRow(ctx, `
+			WITH dropped AS (
+			    DELETE FROM purchase_order_lines
+			    WHERE       purchase_order_id   = $1
+			        AND     not_found
+			)
+			SELECT  COUNT(*)
+			FROM    purchase_order_lines
+			WHERE   purchase_order_id   = $1
+			    AND NOT not_found`,
+			po.ID,
+		).Scan(&left)
+		if err != nil {
+			return err
+		}
+		if left == 0 {
+			return ErrEmptyTrip
+		}
 	}
 	_, err := db.Exec(ctx, `
 		UPDATE  purchase_orders
@@ -260,20 +301,20 @@ func (e *UnknownProductError) Error() string {
 }
 
 func (po *PurchaseOrder) lockStatus(ctx context.Context, db db.DBTX) error {
-	return db.QueryRow(ctx, "SELECT status FROM purchase_orders WHERE id = $1 FOR UPDATE", po.ID).Scan(&po.Status)
+	return db.QueryRow(ctx, "SELECT status, is_trip FROM purchase_orders WHERE id = $1 FOR UPDATE", po.ID).Scan(&po.Status, &po.IsTrip)
 }
 
 // GetPurchaseOrder loads an order with its supplier name and lines.
 func (po *PurchaseOrder) GetPurchaseOrder(ctx context.Context, db db.DBTX) error {
 	err := db.QueryRow(ctx, `
 		SELECT      po.supplier_id, COALESCE(s.name, ''), po.status, po.reference, po.unplanned, po.needs_review,
-		            po.created_at, po.ordered_at, po.received_at, po.notes
+		            po.created_at, po.ordered_at, po.received_at, po.notes, po.is_trip
 		FROM        purchase_orders po
 		LEFT JOIN   suppliers s
 		    ON      s.id    = po.supplier_id
 		WHERE       po.id   = $1`,
 		po.ID,
-	).Scan(&po.SupplierID, &po.Supplier, &po.Status, &po.Reference, &po.Unplanned, &po.NeedsReview, &po.CreatedAt, &po.OrderedAt, &po.ReceivedAt, &po.Notes)
+	).Scan(&po.SupplierID, &po.Supplier, &po.Status, &po.Reference, &po.Unplanned, &po.NeedsReview, &po.CreatedAt, &po.OrderedAt, &po.ReceivedAt, &po.Notes, &po.IsTrip)
 	if err != nil {
 		return err
 	}
@@ -281,12 +322,15 @@ func (po *PurchaseOrder) GetPurchaseOrder(ctx context.Context, db db.DBTX) error
 	rows, err := db.Query(ctx, `
 		SELECT      l.id, l.product_id, p.sku, p.name, p.unit_type, ps.name, l.pack_quantity,
 		            l.quantity_ordered, l.unit_cost_kobo, l.quantity_received, l.quantity_returned,
-		            l.pack_size_id IS NULL
+		            l.pack_size_id IS NULL,
+		            l.supplier_id, sl.name, l.planned_quantity, l.paid_kobo, l.bought_at, l.not_found
 		FROM        purchase_order_lines l
 		INNER JOIN  products p
 		    ON      p.id    = l.product_id
 		LEFT JOIN   pack_sizes ps
 		    ON      ps.id   = l.pack_size_id
+		LEFT JOIN   suppliers sl
+		    ON      sl.id   = l.supplier_id
 		WHERE       l.purchase_order_id = $1
 		ORDER BY    l.id`,
 		po.ID,
@@ -300,7 +344,8 @@ func (po *PurchaseOrder) GetPurchaseOrder(ctx context.Context, db db.DBTX) error
 	for rows.Next() {
 		var l PurchaseOrderLine
 		err := rows.Scan(&l.ID, &l.ProductID, &l.SKU, &l.Name, &l.UnitType, &l.PackName, &l.PackQuantity,
-			&l.QuantityOrdered, &l.UnitCostKobo, &l.QuantityReceived, &l.QuantityReturned, &l.Loose)
+			&l.QuantityOrdered, &l.UnitCostKobo, &l.QuantityReceived, &l.QuantityReturned, &l.Loose,
+			&l.SupplierID, &l.Seller, &l.PlannedQuantity, &l.PaidKobo, &l.BoughtAt, &l.NotFound)
 		if err != nil {
 			return err
 		}
@@ -364,6 +409,8 @@ func (po *PurchaseOrder) Receive(ctx context.Context, db db.DBTX, quantities []L
 	if po.Status != "ordered" && po.Status != "part_received" {
 		return false, ErrOrderNotReceivable
 	}
+	// a trip is counted once, and the count is what came back, so more than expected is allowed and flagged
+	allowOver = allowOver || po.IsTrip
 
 	over := false
 	for _, q := range quantities {
@@ -386,7 +433,30 @@ func (po *PurchaseOrder) Receive(ctx context.Context, db db.DBTX, quantities []L
 			return false, err
 		}
 	}
+	if po.IsTrip {
+		return over, po.closeTrip(ctx, db)
+	}
 	return over, po.updateReceivedStatus(ctx, db)
+}
+
+// closeTrip marks a counted trip received, since nothing more will arrive for it, and flags it for the owner
+// when the count differs from what was expected on any item or an item still has no cost.
+func (po *PurchaseOrder) closeTrip(ctx context.Context, db db.DBTX) error {
+	_, err := db.Exec(ctx, `
+		UPDATE  purchase_orders po
+		SET     status          = 'received',
+		        received_at     = now(),
+		        needs_review    = po.needs_review OR o.differs,
+		        reviewed_at     = CASE WHEN po.needs_review OR o.differs THEN NULL ELSE po.reviewed_at END
+		FROM    (
+		            SELECT  COALESCE(bool_or(quantity_received <> quantity_ordered OR unit_cost_kobo IS NULL), FALSE) AS differs
+		            FROM    purchase_order_lines
+		            WHERE   purchase_order_id = $1
+		        ) o
+		WHERE   po.id = $1`,
+		po.ID,
+	)
+	return err
 }
 
 // bookLine puts a received quantity into stock as a movement and a batch. A line with no cost yet
@@ -597,6 +667,7 @@ type OrderSummary struct {
 	CreatedAt  time.Time  `json:"created_at"`
 	OrderedAt  *time.Time `json:"ordered_at"`
 	ReceivedAt *time.Time `json:"received_at"`
+	IsTrip     bool       `json:"is_trip"`
 	// ReceivedBy is who booked in the last delivery against the order, if any arrived.
 	ReceivedBy *string `json:"received_by"`
 	LineCount  int     `json:"line_count"`
@@ -607,7 +678,8 @@ type OrderSummary struct {
 // done (fully received) or cancelled. Deliveries that came with no order are not orders and are left out.
 func ListOrders(ctx context.Context, db db.DBTX, group string) ([]OrderSummary, error) {
 	rows, err := db.Query(ctx, `
-		SELECT      po.id, s.name, po.reference, po.status, po.created_at, po.ordered_at, po.received_at,
+		SELECT      po.id, COALESCE(s.name, 'Shopping trip'), po.reference, po.status, po.created_at, po.ordered_at, po.received_at,
+		            po.is_trip,
 		            (
 		                SELECT      COALESCE(st.name, 'Owner')
 		                FROM        purchase_order_events e
@@ -621,13 +693,15 @@ func ListOrders(ctx context.Context, db db.DBTX, group string) ([]OrderSummary, 
 		            COUNT(l.id),
 		            COALESCE(SUM(
 		                CASE
+		                    WHEN l.paid_kobo IS NOT NULL
+		                        THEN l.paid_kobo
 		                    WHEN l.pack_size_id IS NULL AND p.unit_type = 'weight_grams'
 		                        THEN (l.quantity_ordered * l.unit_cost_kobo + 500) / 1000
 		                    ELSE l.quantity_ordered * l.unit_cost_kobo
 		                END
 		            ), 0)
 		FROM        purchase_orders po
-		INNER JOIN  suppliers s
+		LEFT JOIN   suppliers s
 		    ON      s.id                    = po.supplier_id
 		LEFT JOIN   purchase_order_lines l
 		    ON      l.purchase_order_id     = po.id
@@ -653,7 +727,7 @@ func ListOrders(ctx context.Context, db db.DBTX, group string) ([]OrderSummary, 
 	orders := []OrderSummary{}
 	for rows.Next() {
 		var o OrderSummary
-		err := rows.Scan(&o.ID, &o.Supplier, &o.Reference, &o.Status, &o.CreatedAt, &o.OrderedAt, &o.ReceivedAt, &o.ReceivedBy, &o.LineCount, &o.TotalKobo)
+		err := rows.Scan(&o.ID, &o.Supplier, &o.Reference, &o.Status, &o.CreatedAt, &o.OrderedAt, &o.ReceivedAt, &o.IsTrip, &o.ReceivedBy, &o.LineCount, &o.TotalKobo)
 		if err != nil {
 			return nil, err
 		}
