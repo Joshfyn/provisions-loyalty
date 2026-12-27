@@ -9,7 +9,7 @@ post() {
   curl -fsS -X POST "$API$1" -H "X-OWNER-KEY: $OWNER_API_KEY" -H "Content-Type: application/json" -d "${2:-{\}}"
 }
 
-supplier="$(post /api/v1/suppliers "{\"name\":\"Sample Cold Store $(date +%H%M%S)-$RANDOM\"}" | sed -E 's/^\{"id":([0-9]+).*/\1/')"
+supplier="$(post /api/v1/suppliers "{\"name\":\"Sample Cold Store $(date +%H%M%S)-$RANDOM\",\"email\":\"example123@example.com\"}" | sed -E 's/^\{"id":([0-9]+).*/\1/')"
 order="$(post /api/v1/purchase-orders "{
   \"supplier_id\": $supplier,
   \"reference\": \"SAMPLE-$(date +%H%M)\",

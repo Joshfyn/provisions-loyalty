@@ -43,7 +43,7 @@ func (ts *TestSuiteData) soldBefore(sku string, grams int64, daysAgo int) {
 
 // newSupplierWithLeadTime adds a supplier who delivers after the given days.
 func (ts *TestSuiteData) newSupplierWithLeadTime(days int) int64 {
-	w := ts.doRequest(http.MethodPost, "/api/v1/suppliers", map[string]interface{}{"name": ts.uniqueName("Sample Supplier"), "lead_time_days": days})
+	w := ts.doRequest(http.MethodPost, "/api/v1/suppliers", map[string]interface{}{"name": ts.uniqueName("Sample Supplier"), "email": "example123@example.com", "lead_time_days": days})
 	ts.Require().Equal(http.StatusCreated, w.Code, w.Body.String())
 	return int64(ts.decode(w)["id"].(float64))
 }

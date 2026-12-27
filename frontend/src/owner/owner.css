@@ -407,3 +407,67 @@ button.danger-link {
 .stock-notes .form-row button {
   align-self: end;
 }
+
+.vendor-contact {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  align-items: center;
+  margin: 0;
+}
+
+.rating {
+  color: #b26a00;
+  letter-spacing: 1px;
+}
+
+.star-pick {
+  display: flex;
+  gap: 4px;
+}
+
+.star-pick button {
+  font-size: 1.6rem;
+  line-height: 1;
+  padding: 4px 8px;
+  color: #c9c9c9;
+  background: none;
+  border: none;
+}
+
+.star-pick button.on {
+  color: #b26a00;
+}
+
+.cost-each {
+  font-size: 0.85rem;
+}
+
+.inbound-lines {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.inbound-lines th,
+.inbound-lines td {
+  text-align: left;
+  padding: 8px 6px;
+  border-bottom: 1px solid var(--line, #e3e5de);
+}
+
+.inbound-lines th {
+  font-size: 0.8rem;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.inbound-lines td:last-child,
+.inbound-lines th:last-child {
+  text-align: right;
+}
+
+textarea {
+  font: inherit;
+  padding: 8px 10px;
+}

@@ -16,7 +16,7 @@ type orderFixture struct {
 
 // newSupplier adds a supplier and returns its ID.
 func (ts *TestSuiteData) newSupplier() int64 {
-	w := ts.doRequest(http.MethodPost, "/api/v1/suppliers", map[string]interface{}{"name": ts.uniqueName("Sample Supplier")})
+	w := ts.doRequest(http.MethodPost, "/api/v1/suppliers", map[string]interface{}{"name": ts.uniqueName("Sample Supplier"), "email": "example123@example.com"})
 	ts.Require().Equal(http.StatusCreated, w.Code, w.Body.String())
 	return int64(ts.decode(w)["id"].(float64))
 }
@@ -71,7 +71,7 @@ func newKey() string {
 
 func (ts *TestSuiteData) TestCreateSupplier() {
 	existing := ts.uniqueName("Sample Supplier")
-	ts.doRequest(http.MethodPost, "/api/v1/suppliers", map[string]interface{}{"name": existing})
+	ts.doRequest(http.MethodPost, "/api/v1/suppliers", map[string]interface{}{"name": existing, "email": "example123@example.com"})
 
 	type args struct {
 		body map[string]interface{}
@@ -97,8 +97,13 @@ func (ts *TestSuiteData) TestCreateSupplier() {
 		},
 		{
 			name:     "refuses a duplicate name",
-			args:     args{body: map[string]interface{}{"name": existing}},
+			args:     args{body: map[string]interface{}{"name": existing, "email": "example124@example.com"}},
 			expected: expected{status: http.StatusConflict, code: "supplier_exists"},
+		},
+		{
+			name:     "needs a phone number or an email to reach the vendor",
+			args:     args{body: map[string]interface{}{"name": ts.uniqueName("Sample Supplier")}},
+			expected: expected{status: http.StatusBadRequest, code: "validation_error"},
 		},
 		{
 			name:     "refuses a bad phone number",

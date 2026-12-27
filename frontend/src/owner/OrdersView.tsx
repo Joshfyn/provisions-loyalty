@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 
 import { formatNaira, whenAt } from '../lib/money'
-import { countsInGrams, describeCount, parseCount, parseNaira, type UnitType } from '../lib/receiving'
+import { costUnit, countsInGrams, describeCount, parseCount, parseNaira, unitCostFromTotal, type UnitType } from '../lib/receiving'
 import ProductSearch from '../receive/ProductSearch'
 import type { FoundProduct } from '../receive/types'
 import { ownerFetch } from './api'
+import { FeedbackForm, NotesCard, VendorCard, type Feedback, type Vendor } from './InboundExtras'
 
 type Group = 'draft' | 'open' | 'done' | 'cancelled'
 
@@ -34,21 +35,26 @@ interface OrderLine {
 
 interface Order {
   id: string
-  supplier_id: number
+  supplier_id: number | null
   supplier: string
   reference: string | null
   status: string
   created_at: string
   lines: OrderLine[]
   receipts: { by: string; at: string }[]
+  notes: string | null
+  vendor: Vendor | null
+  feedback: Feedback | null
 }
 
 interface Supplier {
   id: number
   name: string
+  phone_number: string | null
+  email: string | null
 }
 
-/** Row is one line of the order being written. Quantity is packs, items, or kg for a weighed item bought loose. */
+/** Row is one line of the inbound being written. Quantity is packs, items, or kg for a weighed item bought loose; paid is the naira paid for the whole line. */
 interface Row {
   sku: string
   name: string
@@ -56,7 +62,7 @@ interface Row {
   packs: string[]
   packName: string | null
   quantity: string
-  cost: string
+  paid: string
 }
 
 const GROUPS: { key: Group; label: string }[] = [
@@ -72,22 +78,18 @@ function day(iso: string): string {
   return new Date(iso).toLocaleDateString('en-NG', { day: 'numeric', month: 'short', year: 'numeric' })
 }
 
-function costLabel(unitType: UnitType, packName: string | null): string {
-  if (packName) return `Cost per ${packName} (₦)`
-  return unitType === 'weight_grams' ? 'Cost per kg (₦)' : 'Cost per item (₦)'
-}
-
 /** lineCost is what a line costs: a loose weighed line counts grams at a cost per kg, like the server. */
 function lineCost(unitType: UnitType, packName: string | null, quantity: number, costKobo: number): number {
   return countsInGrams(unitType, packName) ? Math.floor((quantity * costKobo + 500) / 1000) : quantity * costKobo
 }
 
-/** OrderForm writes a new order, or changes a draft, and saves it as a draft or sends it to the supplier. */
+/** OrderForm writes a new inbound, or changes a draft, and saves it as a draft or sends it to the vendor. */
 function OrderForm({ draft, onDone, onCancel }: { draft?: Order; onDone: (id: string) => void; onCancel: () => void }) {
   const [suppliers, setSuppliers] = useState<Supplier[]>([])
   const [supplierID, setSupplierID] = useState(draft ? String(draft.supplier_id) : '')
-  const [newSupplier, setNewSupplier] = useState<{ name: string; phone: string } | null>(null)
+  const [newSupplier, setNewSupplier] = useState<{ name: string; phone: string; email: string } | null>(null)
   const [reference, setReference] = useState(draft?.reference ?? '')
+  const [notes, setNotes] = useState('')
   const [rows, setRows] = useState<Row[]>(
     () =>
       draft?.lines.map((l) => ({
@@ -97,7 +99,7 @@ function OrderForm({ draft, onDone, onCancel }: { draft?: Order; onDone: (id: st
         packs: l.pack_name ? [l.pack_name] : [],
         packName: l.pack_name,
         quantity: countsInGrams(l.unit_type, l.pack_name) ? String(l.quantity_ordered / 1000) : String(l.quantity_ordered),
-        cost: l.unit_cost_kobo === null ? '' : String(l.unit_cost_kobo / 100),
+        paid: l.unit_cost_kobo === null ? '' : String(lineCost(l.unit_type, l.pack_name, l.quantity_ordered, l.unit_cost_kobo) / 100),
       })) ?? [],
   )
   const [error, setError] = useState('')
@@ -115,48 +117,54 @@ function OrderForm({ draft, onDone, onCancel }: { draft?: Order; onDone: (id: st
 
   function add(p: FoundProduct) {
     if (rows.some((r) => r.sku === p.sku)) {
-      setError(`${p.name} is already on this order.`)
+      setError(`${p.name} is already on this inbound.`)
       return
     }
     setError('')
     const packs = p.pack_sizes.map((s) => s.name)
-    setRows((r) => [...r, { sku: p.sku, name: p.name, unitType: p.unit_type, packs, packName: packs[0] ?? null, quantity: '', cost: '' }])
+    setRows((r) => [...r, { sku: p.sku, name: p.name, unitType: p.unit_type, packs, packName: packs[0] ?? null, quantity: '', paid: '' }])
   }
 
   function update(i: number, patch: Partial<Row>) {
     setRows((r) => r.map((x, j) => (j === i ? { ...x, ...patch } : x)))
   }
 
+  // the owner types what was paid for each line; the cost per kg, pack or item is worked out from it
   const parsed = rows.map((r) => {
     const quantity = parseCount(r.quantity, r.unitType, r.packName)
-    const cost = parseNaira(r.cost)
-    return { row: r, quantity, cost, total: quantity !== null && cost !== null ? lineCost(r.unitType, r.packName, quantity, cost) : null }
+    const paid = parseNaira(r.paid)
+    const cost = quantity !== null && paid !== null ? unitCostFromTotal(paid, quantity, r.unitType, r.packName) : null
+    return { row: r, quantity, cost, total: paid }
   })
   const total = parsed.reduce((sum, p) => sum + (p.total ?? 0), 0)
 
   async function addSupplier() {
     if (!newSupplier?.name.trim()) {
-      setError('Give the supplier a name.')
+      setError('Give the vendor a name.')
       return
     }
     try {
       const created = await ownerFetch<Supplier>('/api/v1/suppliers', {
         method: 'POST',
-        body: JSON.stringify({ name: newSupplier.name.trim(), ...(newSupplier.phone.trim() ? { phone_number: newSupplier.phone.trim() } : {}) }),
+        body: JSON.stringify({
+          name: newSupplier.name.trim(),
+          ...(newSupplier.phone.trim() ? { phone_number: newSupplier.phone.trim() } : {}),
+          ...(newSupplier.email.trim() ? { email: newSupplier.email.trim() } : {}),
+        }),
       })
       await loadSuppliers()
       setSupplierID(String(created.id))
       setNewSupplier(null)
       setError('')
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not add the supplier.')
+      setError(err instanceof Error ? err.message : 'Could not add the vendor.')
     }
   }
 
   async function save(send: boolean) {
     setError('')
     if (!supplierID) {
-      setError('Pick the supplier this order goes to.')
+      setError('Pick the vendor for this inbound.')
       return
     }
     if (parsed.length === 0) {
@@ -165,7 +173,7 @@ function OrderForm({ draft, onDone, onCancel }: { draft?: Order; onDone: (id: st
     }
     const bad = parsed.find((p) => p.quantity === null || p.cost === null)
     if (bad) {
-      setError(`Check the quantity and cost for ${bad.row.name}.`)
+      setError(`Check the amount bought and what you paid for ${bad.row.name}.`)
       return
     }
     const lines = parsed.map((p) => ({
@@ -182,7 +190,12 @@ function OrderForm({ draft, onDone, onCancel }: { draft?: Order; onDone: (id: st
       } else {
         const created = await ownerFetch<Order>('/api/v1/purchase-orders', {
           method: 'POST',
-          body: JSON.stringify({ supplier_id: Number(supplierID), ...(reference.trim() ? { reference: reference.trim() } : {}), lines }),
+          body: JSON.stringify({
+            supplier_id: Number(supplierID),
+            ...(reference.trim() ? { reference: reference.trim() } : {}),
+            ...(notes.trim() ? { notes: notes.trim() } : {}),
+            lines,
+          }),
         })
         id = created.id
       }
@@ -191,7 +204,7 @@ function OrderForm({ draft, onDone, onCancel }: { draft?: Order; onDone: (id: st
       }
       onDone(id)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not save the order.')
+      setError(err instanceof Error ? err.message : 'Could not save the inbound.')
     } finally {
       setBusy(false)
     }
@@ -200,15 +213,15 @@ function OrderForm({ draft, onDone, onCancel }: { draft?: Order; onDone: (id: st
   return (
     <section className="card stack">
       <div className="title-row">
-        <button type="button" className="link" onClick={onCancel}>← Orders</button>
-        <h2>{draft ? 'Change draft order' : 'New order'}</h2>
+        <button type="button" className="link" onClick={onCancel}>← Inbound</button>
+        <h2>{draft ? 'Change draft inbound' : 'New inbound'}</h2>
       </div>
 
       <div className="form-row">
         <label>
-          Supplier
+          Vendor
           <select id="order-supplier" value={supplierID} disabled={!!draft} onChange={(e) => setSupplierID(e.target.value)}>
-            <option value="">Pick a supplier</option>
+            <option value="">Pick a vendor</option>
             {suppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
           </select>
         </label>
@@ -217,22 +230,33 @@ function OrderForm({ draft, onDone, onCancel }: { draft?: Order; onDone: (id: st
           <input id="order-reference" value={reference} maxLength={60} disabled={!!draft} onChange={(e) => setReference(e.target.value)} />
         </label>
       </div>
-      {!draft && !newSupplier && <button type="button" className="link left" onClick={() => setNewSupplier({ name: '', phone: '' })}>+ New supplier</button>}
+      {(() => {
+        const picked = suppliers.find((s) => String(s.id) === supplierID)
+        return picked && (picked.phone_number || picked.email) ? (
+          <p className="muted">Contact: {[picked.phone_number, picked.email].filter(Boolean).join(' · ')}</p>
+        ) : null
+      })()}
+      {!draft && !newSupplier && <button type="button" className="link left" onClick={() => setNewSupplier({ name: '', phone: '', email: '' })}>+ New vendor</button>}
       {newSupplier && (
         <div className="link-box stack">
           <div className="form-row">
             <label>
-              Supplier name
+              Vendor name
               <input id="supplier-name" value={newSupplier.name} maxLength={120} onChange={(e) => setNewSupplier({ ...newSupplier, name: e.target.value })} />
             </label>
             <label>
-              Phone (optional)
+              Phone
               <input id="supplier-phone" inputMode="tel" value={newSupplier.phone} onChange={(e) => setNewSupplier({ ...newSupplier, phone: e.target.value })} />
             </label>
+            <label>
+              Email
+              <input id="supplier-email" type="email" value={newSupplier.email} onChange={(e) => setNewSupplier({ ...newSupplier, email: e.target.value })} />
+            </label>
           </div>
+          <p className="hint">Give a phone number or an email, so you can reach the vendor.</p>
           <div className="actions">
             <button type="button" onClick={() => setNewSupplier(null)}>Cancel</button>
-            <button type="button" className="primary" onClick={() => void addSupplier()}>Add supplier</button>
+            <button type="button" className="primary" onClick={() => void addSupplier()}>Add vendor</button>
           </div>
         </div>
       )}
@@ -265,8 +289,11 @@ function OrderForm({ draft, onDone, onCancel }: { draft?: Order; onDone: (id: st
                   <input inputMode={grams ? 'decimal' : 'numeric'} value={r.quantity} onChange={(e) => update(i, { quantity: e.target.value })} />
                 </label>
                 <label>
-                  {costLabel(r.unitType, r.packName)}
-                  <input inputMode="decimal" value={r.cost} onChange={(e) => update(i, { cost: e.target.value })} />
+                  Total paid (₦)
+                  <input inputMode="decimal" value={r.paid} onChange={(e) => update(i, { paid: e.target.value })} />
+                  {p.cost !== null && (
+                    <span className="muted cost-each">= {formatNaira(p.cost)} per {costUnit(r.unitType, r.packName)}</span>
+                  )}
                 </label>
               </div>
             </li>
@@ -279,12 +306,19 @@ function OrderForm({ draft, onDone, onCancel }: { draft?: Order; onDone: (id: st
         </p>
       )}
 
+      {!draft && (
+        <label>
+          Notes (optional)
+          <textarea id="new-inbound-notes" rows={2} maxLength={1000} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Such as: pay on delivery" />
+        </label>
+      )}
+
       {error && <p className="error" role="alert">{error}</p>}
       <div className="actions">
         <button type="button" disabled={busy} onClick={() => void save(false)}>Save as draft</button>
-        <button type="button" className="primary" disabled={busy} onClick={() => void save(true)}>Send to supplier</button>
+        <button type="button" className="primary" disabled={busy} onClick={() => void save(true)}>Send to vendor</button>
       </div>
-      <p className="hint">A sent order shows on the receiving screen, so staff can count the delivery against it. Its costs are already known, so it only comes back to you if more arrives than you ordered.</p>
+      <p className="hint">Enter what you paid for each item; the cost per kg, pack or item is worked out for you. A sent inbound shows on the receiving screen, so staff can count the delivery against it. Its costs are already known, so it only comes back to you if more arrives than you ordered.</p>
     </section>
   )
 }
@@ -340,7 +374,7 @@ function Suggestions({ onDraft }: { onDraft: (id: string) => void }) {
       const body = await ownerFetch<{ purchase_order: { id: string } }>(`/api/v1/reorder-suggestions/${s.id}/accept`, { method: 'POST' })
       onDraft(body.purchase_order.id)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not make the order.')
+      setError(err instanceof Error ? err.message : 'Could not make the inbound.')
       setBusy(false)
     }
   }
@@ -350,10 +384,10 @@ function Suggestions({ onDraft }: { onDraft: (id: string) => void }) {
   return (
     <section className="card stack">
       <div className="line-head">
-        <h3>Suggested orders</h3>
+        <h3>Suggested inbound</h3>
         <button type="button" disabled={busy} onClick={() => void build()}>{busy ? 'Working…' : 'Work out suggestions'}</button>
       </div>
-      <p className="hint">Worked out from the last 28 days of sales, each supplier's delivery time and the low levels you set. Only items with a low level and a supplier get suggestions.</p>
+      <p className="hint">Worked out from the last 28 days of sales, each vendor's delivery time and the low levels you set. Only items with a low level and a vendor get suggestions.</p>
       {error && <p className="error" role="alert">{error}</p>}
       {list && list.length === 0 && <p className="muted">Nothing to suggest right now.</p>}
       {list && list.length > 0 && (
@@ -367,7 +401,7 @@ function Suggestions({ onDraft }: { onDraft: (id: string) => void }) {
                   {s.pack_name ? `${s.packs} × ${s.pack_name}` : amount(s.unit_type, s.packs * s.pack_quantity)} from {s.supplier} · {amount(s.unit_type, s.on_hand)} on hand · {amount(s.unit_type, s.sold_28d)} sold in 28 days
                 </span>
               </span>
-              <button type="button" className="link" disabled={busy} onClick={() => void accept(s)}>Make draft order</button>
+              <button type="button" className="link" disabled={busy} onClick={() => void accept(s)}>Make draft inbound</button>
             </li>
           ))}
         </ul>
@@ -385,7 +419,7 @@ function OrderDetail({ id, onBack, onEdit }: { id: string; onBack: () => void; o
   const load = useCallback(() => {
     ownerFetch<Order>(`/api/v1/purchase-orders/${id}`)
       .then(setOrder)
-      .catch((err) => setError(err instanceof Error ? err.message : 'Could not load the order.'))
+      .catch((err) => setError(err instanceof Error ? err.message : 'Could not load the inbound.'))
   }, [id])
 
   useEffect(() => load(), [load])
@@ -401,7 +435,7 @@ function OrderDetail({ id, onBack, onEdit }: { id: string; onBack: () => void; o
       setConfirmCancel(false)
       load()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not cancel the order.')
+      setError(err instanceof Error ? err.message : 'Could not cancel the inbound.')
     }
   }
 
@@ -410,7 +444,7 @@ function OrderDetail({ id, onBack, onEdit }: { id: string; onBack: () => void; o
       await ownerFetch(`/api/v1/purchase-orders/${id}/order`, { method: 'POST' })
       load()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not send the order.')
+      setError(err instanceof Error ? err.message : 'Could not send the inbound.')
     }
   }
 
@@ -420,7 +454,7 @@ function OrderDetail({ id, onBack, onEdit }: { id: string; onBack: () => void; o
   return (
     <section className="card stack">
       <div className="title-row">
-        <button type="button" className="link" onClick={onBack}>← Orders</button>
+        <button type="button" className="link" onClick={onBack}>← Inbound</button>
         <h2>{order.supplier}</h2>
         <span className={`status-pill ${order.status === 'received' ? 'ok' : order.status === 'cancelled' ? 'out' : 'low'}`}>{STATUS[order.status] ?? order.status}</span>
       </div>
@@ -435,42 +469,54 @@ function OrderDetail({ id, onBack, onEdit }: { id: string; onBack: () => void; o
           ))}
         </ul>
       )}
-      <ul className="rows">
-        {order.lines.map((l) => (
-          <li key={l.id}>
-            <span>
-              {l.name}
-              <span className="muted">
-                {' · '}
-                {describeCount(l.quantity_ordered, l.unit_type, l.pack_name)}
-                {order.status !== 'draft' && ` · ${describeCount(l.quantity_received, l.unit_type, l.pack_name)} received`}
-              </span>
-            </span>
-            <span>{l.unit_cost_kobo === null ? '' : formatNaira(lineCost(l.unit_type, l.pack_name, l.quantity_ordered, l.unit_cost_kobo))}</span>
-          </li>
-        ))}
-      </ul>
+      {order.supplier_id !== null && order.vendor && <VendorCard supplierID={order.supplier_id} name={order.supplier} vendor={order.vendor} onChanged={load} />}
+      <table className="inbound-lines">
+        <thead>
+          <tr>
+            <th>Item</th>
+            <th>Amount</th>
+            {order.status !== 'draft' && <th>Received</th>}
+            <th>Cost price</th>
+            <th>Total</th>
+          </tr>
+        </thead>
+        <tbody>
+          {order.lines.map((l) => (
+            <tr key={l.id}>
+              <td>{l.name}</td>
+              <td>{describeCount(l.quantity_ordered, l.unit_type, l.pack_name)}</td>
+              {order.status !== 'draft' && <td>{describeCount(l.quantity_received, l.unit_type, l.pack_name)}</td>}
+              <td>{l.unit_cost_kobo === null ? '' : `${formatNaira(l.unit_cost_kobo)} per ${costUnit(l.unit_type, l.pack_name)}`}</td>
+              <td>{l.unit_cost_kobo === null ? '' : formatNaira(lineCost(l.unit_type, l.pack_name, l.quantity_ordered, l.unit_cost_kobo))}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
       <p className="order-total">
         Total <strong>{formatNaira(total)}</strong>
       </p>
       {order.status === 'draft' && order.lines.some((l) => !l.unit_cost_kobo) && (
-        <p className="notice">Some costs are ₦0, because this supplier has no earlier price for them. Tap Change to enter the costs before sending.</p>
+        <p className="notice">Some costs are ₦0, because this vendor has no earlier price for them. Tap Change to enter what you paid before sending.</p>
       )}
       {order.status === 'draft' && (
         <div className="actions">
           <button type="button" onClick={() => onEdit(order)}>Change</button>
-          <button type="button" className="primary" onClick={() => void send()}>Send to supplier</button>
+          <button type="button" className="primary" onClick={() => void send()}>Send to vendor</button>
         </div>
       )}
-      {(order.status === 'ordered' || order.status === 'part_received') && <p className="hint">Staff receive this order on the receiving screen when it arrives.</p>}
+      {(order.status === 'ordered' || order.status === 'part_received') && <p className="hint">Staff receive this inbound on the receiving screen when it arrives.</p>}
+      <NotesCard orderID={order.id} notes={order.notes} onChanged={load} />
+      {order.status !== 'draft' && order.supplier_id !== null && (
+        <FeedbackForm key={`fb-${order.feedback?.updated_at ?? ''}`} orderID={order.id} feedback={order.feedback} onChanged={load} />
+      )}
       {(order.status === 'draft' || order.status === 'ordered') && !confirmCancel && (
         <div className="actions">
-          <button type="button" className="danger-link" onClick={() => setConfirmCancel(true)}>Cancel order</button>
+          <button type="button" className="danger-link" onClick={() => setConfirmCancel(true)}>Cancel inbound</button>
         </div>
       )}
       {confirmCancel && (
         <div className="link-box stack">
-          <p>Cancel this order? It leaves the receiving screen, and nothing can be received against it.</p>
+          <p>Cancel this inbound? It leaves the receiving screen, and nothing can be received against it.</p>
           <div className="actions">
             <button type="button" onClick={() => setConfirmCancel(false)}>Keep it</button>
             <button type="button" className="danger" onClick={() => void cancel()}>Yes, cancel</button>
@@ -481,7 +527,7 @@ function OrderDetail({ id, onBack, onEdit }: { id: string; onBack: () => void; o
   )
 }
 
-/** OrdersView lists supplier orders and lets the owner write, change and send them. */
+/** OrdersView is the Inbound page: it lists what is coming in from vendors and lets the owner write, change and send it. */
 export default function OrdersView() {
   const [group, setGroup] = useState<Group>('open')
   const [orders, setOrders] = useState<OrderSummary[] | null>(null)
@@ -493,7 +539,7 @@ export default function OrdersView() {
       setOrders((await ownerFetch<{ orders: OrderSummary[] }>(`/api/v1/purchase-orders?status=${g}`)).orders)
       setError('')
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not load orders.')
+      setError(err instanceof Error ? err.message : 'Could not load inbound.')
     }
   }, [])
 
@@ -519,7 +565,7 @@ export default function OrdersView() {
   return (
     <main className="owner-pad dashboard">
       <div className="actions">
-        <button type="button" className="primary" onClick={() => setView({ kind: 'new' })}>+ New order</button>
+        <button type="button" className="primary" onClick={() => setView({ kind: 'new' })}>+ New inbound</button>
       </div>
       <section className="card stack">
         <div className="choice" role="group" aria-label="Show">
@@ -528,9 +574,9 @@ export default function OrdersView() {
           ))}
         </div>
         {error && <p className="error" role="alert">{error}</p>}
-        {orders && orders.length === 0 && <p className="muted">No orders here.</p>}
+        {orders && orders.length === 0 && <p className="muted">Nothing here.</p>}
         {orders && orders.length > 0 && (
-          <ul className="stock-list" aria-label="Orders">
+          <ul className="stock-list" aria-label="Inbound">
             {orders.map((o) => (
               <li key={o.id}>
                 <button type="button" onClick={() => setView({ kind: 'detail', id: o.id })}>

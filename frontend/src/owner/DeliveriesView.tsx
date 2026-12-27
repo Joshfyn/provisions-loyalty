@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 
 import { formatNaira, whenAt } from '../lib/money'
-import { countsInGrams, describeCount, parseNaira, type UnitType } from '../lib/receiving'
+import { costUnit, describeCount, parseNaira, unitCostFromTotal, type UnitType } from '../lib/receiving'
 import ProductSearch from '../receive/ProductSearch'
 import AddProductForm from './AddProductForm'
 import { ownerFetch } from './api'
@@ -45,9 +45,10 @@ interface Props {
   onChanged: () => void
 }
 
-function costLabel(l: DeliveryLine): string {
-  if (l.pack_name) return `Cost per ${l.pack_name} (₦)`
-  return countsInGrams(l.unit_type, l.pack_name) ? 'Cost per kg (₦)' : 'Cost per item (₦)'
+// costEach is the cost per kg, pack or item worked out from what was paid for everything received on the line
+function costEach(l: DeliveryLine, paidText: string): number | null {
+  const paid = parseNaira(paidText)
+  return paid === null ? null : unitCostFromTotal(paid, l.quantity_received, l.unit_type, l.pack_name)
 }
 
 /** DeliveryCard is one flagged delivery: enter missing costs, deal with unknown items, then confirm. */
@@ -79,9 +80,9 @@ function DeliveryCard({ delivery, onChanged }: { delivery: Delivery; onChanged: 
     for (const l of missing) {
       const text = costs[l.id] ?? ''
       if (!text.trim()) continue
-      const kobo = parseNaira(text)
+      const kobo = costEach(l, text)
       if (kobo === null) {
-        setError(`Check the cost for ${l.name}.`)
+        setError(`Check what you paid for ${l.name}.`)
         return
       }
       lines.push({ line_id: l.id, unit_cost_kobo: kobo })
@@ -127,11 +128,14 @@ function DeliveryCard({ delivery, onChanged }: { delivery: Delivery; onChanged: 
             </span>
             {l.unit_cost_kobo === null ? (
               <label className="cost-input">
-                <span className="muted">{costLabel(l)}</span>
-                <input inputMode="decimal" aria-label={`${costLabel(l)} for ${l.name}`} value={costs[l.id] ?? ''} onChange={(e) => setCosts((c) => ({ ...c, [l.id]: e.target.value }))} />
+                <span className="muted">Total paid (₦)</span>
+                <input inputMode="decimal" aria-label={`Total paid for ${l.name}`} value={costs[l.id] ?? ''} onChange={(e) => setCosts((c) => ({ ...c, [l.id]: e.target.value }))} />
+                {costEach(l, costs[l.id] ?? '') !== null && (
+                  <span className="muted cost-each">= {formatNaira(costEach(l, costs[l.id] ?? '') ?? 0)} per {costUnit(l.unit_type, l.pack_name)}</span>
+                )}
               </label>
             ) : (
-              <span>{formatNaira(l.unit_cost_kobo)}</span>
+              <span>{formatNaira(l.unit_cost_kobo)} per {costUnit(l.unit_type, l.pack_name)}</span>
             )}
           </li>
         ))}

@@ -80,6 +80,10 @@ func respondPurchaseError(c *gin.Context, err error) bool {
 		respondWithError(c, http.StatusConflict, dto.CodeItemResolved, err.Error())
 	case errors.Is(err, model.ErrUnitMismatch):
 		respondWithError(c, http.StatusConflict, dto.CodeUnitMismatch, err.Error())
+	case errors.Is(err, model.ErrNoVendor):
+		respondWithError(c, http.StatusConflict, dto.CodeNoVendor, err.Error())
+	case errors.Is(err, model.ErrFeedbackTooEarly):
+		respondWithError(c, http.StatusConflict, dto.CodeFeedbackTooEarly, err.Error())
 	case errors.Is(err, model.ErrReviewIncomplete):
 		respondWithError(c, http.StatusConflict, dto.CodeReviewIncomplete, err.Error())
 	case errors.As(err, &pgErr) && pgErr.Code == "23503":
@@ -110,6 +114,7 @@ func (svc *LoyaltyService) CreateSupplier(c *gin.Context) {
 	supplier := model.Supplier{
 		Name:         req.Name,
 		PhoneNumber:  req.PhoneNumber,
+		Email:        req.Email,
 		LeadTimeDays: 2,
 	}
 	if req.LeadTimeDays != nil {
@@ -145,7 +150,7 @@ func (svc *LoyaltyService) GetSuppliers(c *gin.Context) {
 func (svc *LoyaltyService) CreatePurchaseOrder(c *gin.Context) {
 	req := c.MustGet(middleware.ReqBodyCreatePurchaseOrder).(dto.CreatePurchaseOrderRequest)
 
-	po := model.PurchaseOrder{SupplierID: &req.SupplierID, Reference: req.Reference}
+	po := model.PurchaseOrder{SupplierID: &req.SupplierID, Reference: req.Reference, Notes: req.Notes}
 	err := pgx.BeginFunc(c.Request.Context(), svc.DB, func(tx pgx.Tx) error {
 		return po.CreatePurchaseOrder(c.Request.Context(), tx, toOrderLines(req.Lines))
 	})
@@ -184,6 +189,51 @@ func (svc *LoyaltyService) MarkOrdered(c *gin.Context) {
 		return po.MarkOrdered(c.Request.Context(), tx)
 	})
 	svc.finishOrderChange(c, "MarkOrdered", po.ID, err)
+}
+
+// UpdateSupplier changes a supplier's name or how to reach them.
+func (svc *LoyaltyService) UpdateSupplier(c *gin.Context) {
+	req := c.MustGet(middleware.ReqBodyUpdateSupplier).(dto.UpdateSupplierRequest)
+
+	supplier := model.Supplier{ID: req.ID}
+	err := pgx.BeginFunc(c.Request.Context(), svc.DB, func(tx pgx.Tx) error {
+		return supplier.UpdateSupplier(c.Request.Context(), tx, req.Name, req.PhoneNumber, req.Email)
+	})
+	var pgErr *pgconn.PgError
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		respondWithError(c, http.StatusNotFound, dto.CodeNotFound, "supplier not found")
+	case errors.Is(err, model.ErrNoContact):
+		respondWithError(c, http.StatusBadRequest, dto.CodeValidation, err.Error())
+	case errors.As(err, &pgErr) && pgErr.Code == "23505":
+		respondWithError(c, http.StatusConflict, dto.CodeSupplierExists, "a supplier with this name already exists")
+	case err != nil:
+		svc.failInternal(c, "UpdateSupplier failed to commit", err)
+	default:
+		c.JSON(http.StatusOK, supplier)
+	}
+}
+
+// SetOrderNotes saves an inbound's notes.
+func (svc *LoyaltyService) SetOrderNotes(c *gin.Context) {
+	req := c.MustGet(middleware.ReqBodyOrderNotes).(dto.OrderNotesRequest)
+
+	var notes *string
+	if req.Notes != "" {
+		notes = &req.Notes
+	}
+	po := model.PurchaseOrder{ID: uuid.FromStringOrNil(req.OrderID)}
+	err := po.SetNotes(c.Request.Context(), svc.DB, notes)
+	svc.finishOrderChange(c, "SetOrderNotes", po.ID, err)
+}
+
+// SetVendorFeedback saves the owner's rating of the vendor for one inbound.
+func (svc *LoyaltyService) SetVendorFeedback(c *gin.Context) {
+	req := c.MustGet(middleware.ReqBodyFeedback).(dto.FeedbackRequest)
+
+	po := model.PurchaseOrder{ID: uuid.FromStringOrNil(req.OrderID)}
+	err := po.SetFeedback(c.Request.Context(), svc.DB, req.Rating, req.Comment)
+	svc.finishOrderChange(c, "SetVendorFeedback", po.ID, err)
 }
 
 // CancelPurchaseOrder cancels a draft, or a sent order before anything has arrived.

@@ -2,6 +2,8 @@ package middleware
 
 import (
 	"net/http"
+	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/gin-gonic/gin"
@@ -10,6 +12,9 @@ import (
 	"provisions-loyalty/lib/phone"
 	"provisions-loyalty/loyalty/dto"
 )
+
+// emailPattern matches the suppliers.email check in the database.
+var emailPattern = regexp.MustCompile(`^[^@\s]+@[^@\s]+\.[^@\s]+$`)
 
 func abortValidation(c *gin.Context, message string) {
 	c.AbortWithStatusJSON(http.StatusBadRequest, dto.ErrorResponse{Error: dto.CodeValidation, Message: message})
@@ -24,11 +29,11 @@ func orderIDParam(c *gin.Context) (string, bool) {
 	return id, true
 }
 
-// ValidateCreateSupplierRequest binds the new-supplier body and normalises its phone number.
+// ValidateCreateSupplierRequest binds the new-supplier body, normalises its phone number and requires a way to reach them.
 func ValidateCreateSupplierRequest(c *gin.Context) {
 	req := dto.CreateSupplierRequest{}
 	if err := c.ShouldBindJSON(&req); err != nil {
-		abortValidation(c, "name is required; lead_time_days must be 0 to 365")
+		abortValidation(c, "name is required; email must be an email address; lead_time_days must be 0 to 365")
 		return
 	}
 	req.Name = strings.TrimSpace(req.Name)
@@ -39,6 +44,10 @@ func ValidateCreateSupplierRequest(c *gin.Context) {
 			return
 		}
 		req.PhoneNumber = &normalized
+	}
+	if req.PhoneNumber == nil && req.Email == nil {
+		abortValidation(c, "give a phone_number or an email to reach the vendor")
+		return
 	}
 
 	c.Set(ReqBodyCreateSupplier, req)
@@ -114,5 +123,85 @@ func ValidateListOrdersRequest(c *gin.Context) {
 	}
 
 	c.Set(ReqBodyListOrders, req)
+	c.Next()
+}
+
+// ValidateUpdateSupplierRequest binds a supplier change and normalises its contact details.
+func ValidateUpdateSupplierRequest(c *gin.Context) {
+	req := dto.UpdateSupplierRequest{}
+	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil || id <= 0 {
+		abortValidation(c, "supplier id must be a number")
+		return
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		abortValidation(c, "name is 1 to 120 characters")
+		return
+	}
+	req.ID = id
+	if req.Name != nil {
+		name := strings.TrimSpace(*req.Name)
+		req.Name = &name
+	}
+	if req.PhoneNumber != nil && strings.TrimSpace(*req.PhoneNumber) != "" {
+		normalized, err := phone.Normalize(*req.PhoneNumber)
+		if err != nil {
+			abortValidation(c, "phone_number is not a valid Nigerian mobile number")
+			return
+		}
+		req.PhoneNumber = &normalized
+	}
+	if req.Email != nil {
+		email := strings.TrimSpace(*req.Email)
+		if email != "" && !emailPattern.MatchString(email) {
+			abortValidation(c, "email must be an email address")
+			return
+		}
+		req.Email = &email
+	}
+
+	c.Set(ReqBodyUpdateSupplier, req)
+	c.Next()
+}
+
+// ValidateOrderNotesRequest binds an inbound's notes.
+func ValidateOrderNotesRequest(c *gin.Context) {
+	req := dto.OrderNotesRequest{}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		abortValidation(c, "notes is at most 1000 characters")
+		return
+	}
+	id, ok := orderIDParam(c)
+	if !ok {
+		return
+	}
+	req.OrderID = id
+	req.Notes = strings.TrimSpace(req.Notes)
+
+	c.Set(ReqBodyOrderNotes, req)
+	c.Next()
+}
+
+// ValidateFeedbackRequest binds the owner's rating of a vendor for one inbound.
+func ValidateFeedbackRequest(c *gin.Context) {
+	req := dto.FeedbackRequest{}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		abortValidation(c, "rating is 1 to 5; comment is at most 500 characters")
+		return
+	}
+	id, ok := orderIDParam(c)
+	if !ok {
+		return
+	}
+	req.OrderID = id
+	if req.Comment != nil {
+		comment := strings.TrimSpace(*req.Comment)
+		req.Comment = &comment
+		if comment == "" {
+			req.Comment = nil
+		}
+	}
+
+	c.Set(ReqBodyFeedback, req)
 	c.Next()
 }

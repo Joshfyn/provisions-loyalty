@@ -266,12 +266,15 @@ Batches are read through the `stock_batches_effective` view, which adds each bat
 
 ## Suppliers and purchase orders
 
-All of these need the owner key. Errors here have a code and a message, for example `{"error": "over_receipt", "message": "more received than is outstanding"}`.
+The owner pages call these "Inbound" and "vendors"; the API keeps the names purchase orders and suppliers. All of these need the owner key. Errors here have a code and a message, for example `{"error": "over_receipt", "message": "more received than is outstanding"}`.
 
-- `POST /api/v1/suppliers` with `name`, optional `phone_number` and `lead_time_days` (default 2). `GET /api/v1/suppliers` lists them.
-- `POST /api/v1/purchase-orders` starts a draft: `supplier_id`, optional `reference`, and `lines` of `sku`, optional `pack_name`, `quantity_ordered` and `unit_cost_kobo`. When a pack is named, quantity and cost are per pack.
+- `POST /api/v1/suppliers` with `name`, `phone_number` or `email` (at least one, so the vendor can be reached) and `lead_time_days` (default 2). `GET /api/v1/suppliers` lists them with `average_rating` (nil before the first rating) and `rating_count`.
+- `PATCH /api/v1/suppliers/:id` with any of `name`, `phone_number` and `email` changes them; `""` clears a contact, but a vendor must keep a phone number or an email (`400`).
+- `POST /api/v1/purchase-orders` starts a draft: `supplier_id`, optional `reference` and `notes` (up to 1000 characters), and `lines` of `sku`, optional `pack_name`, `quantity_ordered` and `unit_cost_kobo`. When a pack is named, quantity and cost are per pack. The owner pages ask for the total paid for each line and work out `unit_cost_kobo` from it, rounded half up to the kobo, so a line total shown later can differ from what was typed by a kobo or two.
 - `GET /api/v1/purchase-orders?status=draft|open|done|cancelled` lists orders, newest first, at most 100: drafts, open ones (sent and waiting for delivery, or part received) or done. Each has `supplier`, `reference`, `status`, dates, `line_count` and `total_cost_kobo`. Deliveries that came with no order are not listed. `open` is the default.
-- `GET /api/v1/purchase-orders/:id` returns the order, its lines and `receipts`: each time stock arrived against it, with `by` (the staff member's name, or `Owner`) and `at`. A delivery with no order has one receipt, for whoever recorded it. Each order in the list also has `received_by`, who booked in the last delivery.
+- `GET /api/v1/purchase-orders/:id` returns the order, its lines and `receipts`: each time stock arrived against it, with `by` (the staff member's name, or `Owner`) and `at`. A delivery with no order has one receipt, for whoever recorded it. Each order in the list also has `received_by`, who booked in the last delivery. The order also has `notes`, `feedback` (this inbound's rating, if given) and `vendor`: `phone_number`, `email`, `average_rating`, `rating_count` and `recent_feedback` (the last 5 ratings from the vendor's other inbounds).
+- `PATCH /api/v1/purchase-orders/:id` with `notes` changes the notes at any stage; `""` clears them.
+- `PUT /api/v1/purchase-orders/:id/feedback` with `rating` (1 to 5) and an optional `comment` (up to 500 characters) rates the vendor for this inbound. Rating again replaces it. A draft is `409 feedback_too_early`; a delivery with no vendor is `409 no_vendor`.
 - `PUT /api/v1/purchase-orders/:id/lines` replaces the lines. Only drafts can change (`409 order_not_editable`).
 - `POST /api/v1/purchase-orders/:id/order` marks the draft as sent.
 - `POST /api/v1/purchase-orders/:id/cancel` cancels a draft, or a sent order before anything has arrived. It then drops off the receiving screen. Once something has arrived it is `409 order_not_cancellable`. Cancelling again changes nothing.

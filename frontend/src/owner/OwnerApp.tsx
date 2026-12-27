@@ -65,7 +65,7 @@ export default function OwnerApp() {
         <nav className="tabs" aria-label="Owner pages">
           {(['dashboard', 'orders', 'deliveries', 'products', 'staff'] as Tab[]).map((t) => (
             <button key={t} type="button" className={tab === t ? 'active' : ''} aria-current={tab === t ? 'page' : undefined} onClick={() => setTab(t)}>
-              {t === 'dashboard' ? 'Dashboard' : t === 'orders' ? 'Orders' : t === 'deliveries' ? `Deliveries${toCheck ? ` (${toCheck})` : ''}` : t === 'products' ? 'Products' : 'Staff'}
+              {t === 'dashboard' ? 'Dashboard' : t === 'orders' ? 'Inbound' : t === 'deliveries' ? `Deliveries${toCheck ? ` (${toCheck})` : ''}` : t === 'products' ? 'Products' : 'Staff'}
             </button>
           ))}
           <a className="button-link" href="/receive">Receive a delivery</a>

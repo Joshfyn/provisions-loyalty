@@ -53,3 +53,19 @@ export function parseNaira(input: string): number | null {
   }
   return Number(match[1]) * 100 + Number((match[2] ?? '').padEnd(2, '0'))
 }
+
+/** costUnit names what a line's cost is per: "kg" for a weighed item bought loose, the pack, or "item". */
+export function costUnit(unitType: UnitType, packName: string | null): string {
+  if (packName) return packName
+  return unitType === 'weight_grams' ? 'kg' : 'item'
+}
+
+/**
+ * unitCostFromTotal turns what was paid for a whole line into the cost per pack, item or kg (quantity is grams
+ * for a weighed item bought loose), rounded half up to the kobo. It returns null when nothing was bought.
+ */
+export function unitCostFromTotal(totalKobo: number, quantity: number, unitType: UnitType, packName: string | null): number | null {
+  if (quantity <= 0) return null
+  const paid = countsInGrams(unitType, packName) ? totalKobo * 1000 : totalKobo
+  return Math.floor((2 * paid + quantity) / (2 * quantity))
+}

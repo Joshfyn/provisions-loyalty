@@ -78,10 +78,13 @@ func NewLoyaltyRouter(svc *LoyaltyService) *gin.Engine {
 
 	owner.GET("/suppliers", svc.GetSuppliers)
 	owner.POST("/suppliers", middleware.ValidateCreateSupplierRequest, svc.CreateSupplier)
+	owner.PATCH("/suppliers/:id", middleware.ValidateUpdateSupplierRequest, svc.UpdateSupplier)
 	owner.POST("/purchase-orders", middleware.ValidateCreatePurchaseOrderRequest, svc.CreatePurchaseOrder)
 	owner.GET("/purchase-orders", middleware.ValidateListOrdersRequest, svc.ListPurchaseOrders)
 	owner.GET("/purchase-orders/:id", middleware.ValidateOrderIDParam, svc.GetPurchaseOrder)
 	owner.PUT("/purchase-orders/:id/lines", middleware.ValidateReplaceOrderLinesRequest, svc.ReplaceOrderLines)
+	owner.PATCH("/purchase-orders/:id", middleware.ValidateOrderNotesRequest, svc.SetOrderNotes)
+	owner.PUT("/purchase-orders/:id/feedback", middleware.ValidateFeedbackRequest, svc.SetVendorFeedback)
 	owner.POST("/purchase-orders/:id/order", middleware.ValidateOrderIDParam, svc.MarkOrdered)
 	owner.POST("/purchase-orders/:id/cancel", middleware.ValidateOrderIDParam, svc.CancelPurchaseOrder)
 	owner.POST("/purchase-orders/:id/receive", middleware.ValidateStockEventRequest, svc.ReceivePurchaseOrder)

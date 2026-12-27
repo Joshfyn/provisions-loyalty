@@ -35,9 +35,13 @@ type Supplier struct {
 	ID           int64     `json:"id"`
 	Name         string    `json:"name"`
 	PhoneNumber  *string   `json:"phone_number"`
+	Email        *string   `json:"email"`
 	LeadTimeDays int       `json:"lead_time_days"`
 	IsActive     bool      `json:"is_active"`
 	CreatedAt    time.Time `json:"created_at"`
+	// AverageRating is the mean of the owner's inbound ratings, nil before the first one.
+	AverageRating *float64 `json:"average_rating"`
+	RatingCount   int      `json:"rating_count"`
 }
 
 // PurchaseOrderLine is one product on a purchase order, counted in packs or loose units.
@@ -72,6 +76,11 @@ type PurchaseOrder struct {
 	ReceivedAt  *time.Time          `json:"received_at"`
 	Lines       []PurchaseOrderLine `json:"lines"`
 	Receipts    []Receipt           `json:"receipts"`
+	Notes       *string             `json:"notes"`
+	// Vendor is how to reach the supplier and how they have done, loaded with the order.
+	Vendor *Vendor `json:"vendor"`
+	// Feedback is the owner's rating of the vendor for this inbound, if given.
+	Feedback *Feedback `json:"feedback"`
 }
 
 // Receipt is one time stock arrived against an order, and who booked it.
@@ -120,21 +129,26 @@ type LineQuantity struct {
 // CreateSupplier saves a new supplier.
 func (s *Supplier) CreateSupplier(ctx context.Context, db db.DBTX) error {
 	return db.QueryRow(ctx, `
-		INSERT INTO suppliers (name, phone_number, lead_time_days)
-		VALUES      ($1, $2, $3)
+		INSERT INTO suppliers (name, phone_number, email, lead_time_days)
+		VALUES      ($1, $2, $3, $4)
 		RETURNING   id, is_active, created_at`,
 		s.Name,
 		s.PhoneNumber,
+		s.Email,
 		s.LeadTimeDays,
 	).Scan(&s.ID, &s.IsActive, &s.CreatedAt)
 }
 
-// GetSuppliers lists suppliers by name.
+// GetSuppliers lists suppliers by name, with their average rating.
 func (s *Supplier) GetSuppliers(ctx context.Context, db db.DBTX) ([]Supplier, error) {
 	rows, err := db.Query(ctx, `
-		SELECT      id, name, phone_number, lead_time_days, is_active, created_at
-		FROM        suppliers
-		ORDER BY    name`)
+		SELECT      s.id, s.name, s.phone_number, s.email, s.lead_time_days, s.is_active, s.created_at,
+		            ROUND(AVG(f.rating), 1)::float8, COUNT(f.rating)
+		FROM        suppliers s
+		LEFT JOIN   supplier_feedback f
+		    ON      f.supplier_id   = s.id
+		GROUP BY    s.id
+		ORDER BY    s.name`)
 	if err != nil {
 		return nil, err
 	}
@@ -143,7 +157,7 @@ func (s *Supplier) GetSuppliers(ctx context.Context, db db.DBTX) ([]Supplier, er
 	suppliers := []Supplier{}
 	for rows.Next() {
 		var sup Supplier
-		if err := rows.Scan(&sup.ID, &sup.Name, &sup.PhoneNumber, &sup.LeadTimeDays, &sup.IsActive, &sup.CreatedAt); err != nil {
+		if err := rows.Scan(&sup.ID, &sup.Name, &sup.PhoneNumber, &sup.Email, &sup.LeadTimeDays, &sup.IsActive, &sup.CreatedAt, &sup.AverageRating, &sup.RatingCount); err != nil {
 			return nil, err
 		}
 		suppliers = append(suppliers, sup)
@@ -154,11 +168,12 @@ func (s *Supplier) GetSuppliers(ctx context.Context, db db.DBTX) ([]Supplier, er
 // CreatePurchaseOrder saves a draft order with its lines.
 func (po *PurchaseOrder) CreatePurchaseOrder(ctx context.Context, db db.DBTX, lines []NewOrderLine) error {
 	err := db.QueryRow(ctx, `
-		INSERT INTO purchase_orders (supplier_id, reference)
-		VALUES      ($1, $2)
+		INSERT INTO purchase_orders (supplier_id, reference, notes)
+		VALUES      ($1, $2, $3)
 		RETURNING   id`,
 		po.SupplierID,
 		po.Reference,
+		po.Notes,
 	).Scan(&po.ID)
 	if err != nil {
 		return err
@@ -252,13 +267,13 @@ func (po *PurchaseOrder) lockStatus(ctx context.Context, db db.DBTX) error {
 func (po *PurchaseOrder) GetPurchaseOrder(ctx context.Context, db db.DBTX) error {
 	err := db.QueryRow(ctx, `
 		SELECT      po.supplier_id, COALESCE(s.name, ''), po.status, po.reference, po.unplanned, po.needs_review,
-		            po.created_at, po.ordered_at, po.received_at
+		            po.created_at, po.ordered_at, po.received_at, po.notes
 		FROM        purchase_orders po
 		LEFT JOIN   suppliers s
 		    ON      s.id    = po.supplier_id
 		WHERE       po.id   = $1`,
 		po.ID,
-	).Scan(&po.SupplierID, &po.Supplier, &po.Status, &po.Reference, &po.Unplanned, &po.NeedsReview, &po.CreatedAt, &po.OrderedAt, &po.ReceivedAt)
+	).Scan(&po.SupplierID, &po.Supplier, &po.Status, &po.Reference, &po.Unplanned, &po.NeedsReview, &po.CreatedAt, &po.OrderedAt, &po.ReceivedAt, &po.Notes)
 	if err != nil {
 		return err
 	}
@@ -294,7 +309,10 @@ func (po *PurchaseOrder) GetPurchaseOrder(ctx context.Context, db db.DBTX) error
 	if err := rows.Err(); err != nil {
 		return err
 	}
-	return po.loadReceipts(ctx, db)
+	if err := po.loadReceipts(ctx, db); err != nil {
+		return err
+	}
+	return po.loadVendor(ctx, db)
 }
 
 func (po *PurchaseOrder) loadReceipts(ctx context.Context, db db.DBTX) error {

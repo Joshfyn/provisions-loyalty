@@ -10,13 +10,37 @@ const (
 	CodeOverReceipt         = "over_receipt"
 	CodeOverReturn          = "over_return"
 	CodeOrderNotCancellable = "order_not_cancellable"
+	CodeNoVendor            = "no_vendor"
+	CodeFeedbackTooEarly    = "feedback_too_early"
 )
 
 // CreateSupplierRequest is the body for adding a supplier.
 type CreateSupplierRequest struct {
 	Name         string  `json:"name" binding:"required,max=120"`
 	PhoneNumber  *string `json:"phone_number" binding:"omitempty,max=32"`
+	Email        *string `json:"email" binding:"omitempty,email,max=120"`
 	LeadTimeDays *int    `json:"lead_time_days" binding:"omitempty,min=0,max=365"`
+}
+
+// UpdateSupplierRequest changes a supplier's name or contact. Leave a field out to keep it; send "" to clear it.
+type UpdateSupplierRequest struct {
+	ID          int64   `json:"-"`
+	Name        *string `json:"name" binding:"omitempty,min=1,max=120"`
+	PhoneNumber *string `json:"phone_number" binding:"omitempty,max=32"`
+	Email       *string `json:"email" binding:"omitempty,max=120"`
+}
+
+// OrderNotesRequest sets an inbound's notes; "" clears them.
+type OrderNotesRequest struct {
+	OrderID string `json:"-"`
+	Notes   string `json:"notes" binding:"max=1000"`
+}
+
+// FeedbackRequest is the owner's rating of the vendor for one inbound.
+type FeedbackRequest struct {
+	OrderID string  `json:"-"`
+	Rating  int     `json:"rating" binding:"required,min=1,max=5"`
+	Comment *string `json:"comment" binding:"omitempty,max=500"`
 }
 
 // OrderLineRequest is one product on a purchase order.
@@ -31,6 +55,7 @@ type OrderLineRequest struct {
 type CreatePurchaseOrderRequest struct {
 	SupplierID int64              `json:"supplier_id" binding:"required,gt=0"`
 	Reference  *string            `json:"reference" binding:"omitempty,max=60"`
+	Notes      *string            `json:"notes" binding:"omitempty,max=1000"`
 	Lines      []OrderLineRequest `json:"lines" binding:"required,min=1,max=200,dive"`
 }
 

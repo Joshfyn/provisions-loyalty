@@ -51,6 +51,9 @@ const (
 	ReqBodyCountStock             = "count_stock"
 	ReqBodyResolveNote            = "resolve_note"
 	ReqBodyReplaceHolds           = "replace_holds"
+	ReqBodyUpdateSupplier         = "update_supplier"
+	ReqBodyOrderNotes             = "order_notes"
+	ReqBodyFeedback               = "feedback"
 )
 
 const MaxSyncBodyBytes = 5 << 20
